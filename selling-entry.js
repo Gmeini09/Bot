@@ -12,6 +12,7 @@ const {
   Events,
   FileUploadBuilder,
   GuildChannelManager,
+  RoleManager,
   LabelBuilder,
   ModalBuilder,
   PermissionFlagsBits,
@@ -275,6 +276,33 @@ function forgetBotChannels(guildId, ids) {
   map[guildId] = (map[guildId] || []).filter(id => !gone.has(id));
   writeBotCreatedChannels(map);
 }
+// Gleiches für Rollen (guild.roles.create).
+const botCreatedRolesPath = path.join(sellingStorageDir, 'bot-created-roles.json');
+function readBotCreatedRoles() {
+  try { return JSON.parse(fs.readFileSync(botCreatedRolesPath, 'utf8')) || {}; } catch (_) { return {}; }
+}
+function writeBotCreatedRoles(map) {
+  try { fs.writeFileSync(botCreatedRolesPath, JSON.stringify(map)); } catch (error) { console.error('❌ Bot-Rollen-Liste konnte nicht gespeichert werden:', error.message); }
+}
+function rememberBotRole(guildId, roleId) {
+  if (!guildId || !roleId) return;
+  const map = readBotCreatedRoles();
+  map[guildId] = [...new Set([...(map[guildId] || []), roleId])];
+  writeBotCreatedRoles(map);
+}
+function forgetBotRoles(guildId, ids) {
+  const map = readBotCreatedRoles();
+  const gone = new Set(ids);
+  map[guildId] = (map[guildId] || []).filter(id => !gone.has(id));
+  writeBotCreatedRoles(map);
+}
+const originalRoleCreate = RoleManager.prototype.create;
+RoleManager.prototype.create = async function trackedRoleCreate(...args) {
+  const role = await originalRoleCreate.apply(this, args);
+  try { rememberBotRole(this.guild?.id, role?.id); } catch (_) {}
+  return role;
+};
+
 const originalChannelCreate = GuildChannelManager.prototype.create;
 GuildChannelManager.prototype.create = async function trackedChannelCreate(...args) {
   const channel = await originalChannelCreate.apply(this, args);
@@ -1860,7 +1888,7 @@ function addSellingSetupCommand(body) {
       serverGroup.options.push({ type: 1, name: 'selling', description: 'Erstellt einen kompletten professionellen Verkaufsserver.' });
     }
     if (!serverGroup.options.some(option => option?.type === 1 && option?.name === 'bot-channels-loeschen')) {
-      serverGroup.options.push({ type: 1, name: 'bot-channels-loeschen', description: 'Löscht alle Channels, die der Bot selbst erstellt hat.' });
+      serverGroup.options.push({ type: 1, name: 'bot-channels-loeschen', description: 'Löscht alle Channels und Rollen, die der Bot selbst erstellt hat.' });
     }
     return patched;
   });
@@ -6480,6 +6508,24 @@ async function findBotCreatedChannels(guild) {
   return [...ids].map(id => guild.channels.cache.get(id)).filter(Boolean);
 }
 
+// Rollen, die der Bot erstellt hat: eigene Liste + Audit-Log (Discord: 45 Tage).
+async function findBotCreatedRoles(guild) {
+  const ids = new Set(readBotCreatedRoles()[guild.id] || []);
+  let before;
+  for (let page = 0; page < 20; page++) {
+    const logs = await guild.fetchAuditLogs({ type: AuditLogEvent.RoleCreate, user: guild.client.user, limit: 100, before }).catch(() => null);
+    if (!logs?.entries?.size) break;
+    for (const entry of logs.entries.values()) if (entry.targetId) ids.add(entry.targetId);
+    if (logs.entries.size < 100) break;
+    before = logs.entries.last().id;
+  }
+  await guild.roles.fetch().catch(() => null);
+  return [...ids]
+    .map(id => guild.roles.cache.get(id))
+    .filter(role => role && role.id !== guild.id && !role.managed)
+    .sort((a, b) => b.position - a.position);
+}
+
 async function runDeleteBotChannels(interaction) {
   const { guild } = interaction;
   if (!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
@@ -6489,10 +6535,14 @@ async function runDeleteBotChannels(interaction) {
   await interaction.deferReply({ ephemeral: true });
 
   const channels = await findBotCreatedChannels(guild);
-  if (!channels.length) {
-    await interaction.editReply('✅ Ich habe keine Channels gefunden, die ich selbst erstellt habe. Es gibt nichts zu löschen.');
+  const roles = await findBotCreatedRoles(guild);
+  if (!channels.length && !roles.length) {
+    await interaction.editReply('✅ Ich habe keine Channels oder Rollen gefunden, die ich selbst erstellt habe. Es gibt nichts zu löschen.');
     return;
   }
+  // Rollen über der Bot-Rolle kann Discord den Bot nicht löschen lassen.
+  const deletableRoles = roles.filter(role => role.editable);
+  const blockedRoles = roles.filter(role => !role.editable);
   const mine = new Set(channels.map(channel => channel.id));
   const categories = channels.filter(channel => channel.type === ChannelType.GuildCategory);
   const others = channels.filter(channel => channel.type !== ChannelType.GuildCategory);
@@ -6502,17 +6552,17 @@ async function runDeleteBotChannels(interaction) {
   const toDelete = [...others, ...categories.filter(category => !kept.has(category.id))];
 
   const preview = toDelete.map(channel => channel.type === ChannelType.GuildCategory ? `📁 ${channel.name}` : `# ${channel.name}`);
+  const rolePreview = deletableRoles.map(role => `@${role.name}`);
   const embed = new EmbedBuilder()
     .setColor(0xED4245)
-    .setTitle(`🗑️ ${toDelete.length} Bot-Channel(s) löschen?`)
+    .setTitle(`🗑️ ${toDelete.length} Channel(s) und ${deletableRoles.length} Rolle(n) löschen?`)
     .setDescription([
-      'Diese Channels habe ich selbst erstellt:',
-      '```',
-      preview.slice(0, 40).join('\n').slice(0, 3000),
-      toDelete.length > 40 ? `… und ${toDelete.length - 40} weitere` : '',
-      '```',
+      'Diese Channels und Rollen habe ich selbst erstellt:',
+      toDelete.length ? ['**Channels**', '```', preview.slice(0, 30).join('\n').slice(0, 1600), toDelete.length > 30 ? `… und ${toDelete.length - 30} weitere` : '', '```'].filter(Boolean).join('\n') : '',
+      deletableRoles.length ? ['**Rollen**', '```', rolePreview.slice(0, 30).join('\n').slice(0, 1200), deletableRoles.length > 30 ? `… und ${deletableRoles.length - 30} weitere` : '', '```'].filter(Boolean).join('\n') : '',
       keptCategories.length ? `📁 Bleiben (enthalten eigene Channels): ${keptCategories.map(c => `**${c.name}**`).join(', ')}` : '',
-      'Channels, die ihr selbst erstellt habt, bleiben. Rollen werden nicht gelöscht.',
+      blockedRoles.length ? `⚠️ Über meiner Rolle, kann ich nicht löschen: ${blockedRoles.map(r => `**${r.name}**`).join(', ')}` : '',
+      'Channels und Rollen, die ihr selbst erstellt habt, bleiben.',
       'Danach baut der Bot hier erst wieder etwas, wenn ihr `/setup server selling` ausführt.',
       '**Das lässt sich nicht rückgängig machen.**',
     ].filter(Boolean).join('\n'));
@@ -6533,7 +6583,7 @@ async function runDeleteBotChannels(interaction) {
     await choice.update({ content: 'Abgebrochen – nichts gelöscht.', embeds: [], components: [] }).catch(() => {});
     return;
   }
-  await choice.update({ content: '🗑️ Lösche Bot-Channels …', embeds: [], components: [] }).catch(() => {});
+  await choice.update({ content: '🗑️ Lösche Bot-Channels und -Rollen …', embeds: [], components: [] }).catch(() => {});
 
   // Selling-Setup für diesen Server aufheben, damit Self-Heal nichts neu baut.
   sellingResetGuilds.add(guild.id);
@@ -6542,6 +6592,7 @@ async function runDeleteBotChannels(interaction) {
     const data = ensureGuildShopData(store, guild.id);
     data.config.sellingSetupAt = null;
     data.config.channelIds = {};
+    data.config.roleIds = {};
     saveSellingStore(store);
 
     const deleted = [];
@@ -6551,8 +6602,23 @@ async function runDeleteBotChannels(interaction) {
       if (ok) deleted.push(channel.id); else failed++;
     }
     forgetBotChannels(guild.id, deleted);
-    const text = `✅ **${deleted.length}** Bot-Channel(s) gelöscht${failed ? `, ${failed} konnten nicht gelöscht werden` : ''}${kept.size ? `, ${kept.size} Kategorie(n) mit eigenen Channels behalten` : ''}.\nMit \`/setup server selling\` baut der Bot den Server wieder auf.`;
-    console.log(`🗑️ ${guild.name}: ${deleted.length} Bot-Channels gelöscht (${failed} fehlgeschlagen).`);
+
+    const deletedRoles = [];
+    let failedRoles = blockedRoles.length;
+    for (const role of deletableRoles) {
+      const ok = await role.delete(`Bot-Rollen löschen durch ${interaction.user.tag}`).then(() => true).catch(() => false);
+      if (ok) deletedRoles.push(role.id); else failedRoles++;
+    }
+    forgetBotRoles(guild.id, deletedRoles);
+
+    const text = [
+      `✅ **${deleted.length}** Channel(s) und **${deletedRoles.length}** Rolle(n) gelöscht.`,
+      failed ? `⚠️ ${failed} Channel(s) konnten nicht gelöscht werden.` : '',
+      failedRoles ? `⚠️ ${failedRoles} Rolle(n) konnten nicht gelöscht werden (meist: stehen über der Bot-Rolle).` : '',
+      kept.size ? `📁 ${kept.size} Kategorie(n) mit eigenen Channels behalten.` : '',
+      'Mit `/setup server selling` baut der Bot den Server wieder auf.',
+    ].filter(Boolean).join('\n');
+    console.log(`🗑️ ${guild.name}: ${deleted.length} Bot-Channels (${failed} fehlgeschlagen) und ${deletedRoles.length} Bot-Rollen (${failedRoles} fehlgeschlagen) gelöscht.`);
     // Wurde der Befehl in einem gelöschten Channel ausgeführt, gibt es die Antwort nicht mehr → DM.
     await interaction.editReply({ content: text }).catch(() => interaction.user.send(text).catch(() => {}));
   } finally {
