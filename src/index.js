@@ -7,6 +7,7 @@ const { Store } = require('./store');
 const { COMMANDS } = require('./commands');
 const { embed, fail, button, row, BTN, modal } = require('./ui');
 const setup = require('./setup');
+const rebuild = require('./rebuild');
 const verify = require('./verify');
 const tickets = require('./tickets');
 const shop = require('./shop');
@@ -110,16 +111,8 @@ client.once(Events.ClientReady, async (c) => {
     const me = guild.members.me;
     if (me?.nickname && /imperium/i.test(me.nickname)) await me.setNickname(me.nickname.replace(/imperium/i, 'Kaiserreich')).catch((e) => console.error('❌ Spitzname nicht geändert:', e.message));
     store.guild(guild.id);
+    await rebuild.rebuild(guild, ctx).catch((e) => console.error(`❌ Neuaufbau von ${guild.name} fehlgeschlagen:`, e));
     await adopt.applyLayout(guild, ctx).catch((e) => console.error(`❌ Layout für ${guild.name} fehlgeschlagen:`, e));
-    if (!adopt.LAYOUTS[guild.id]) { // server without a layout yet: print its structure so one can be written
-      await guild.channels.fetch().catch(() => {});
-      const chs = [...guild.channels.cache.values()].sort((x, y) => (x.rawPosition ?? 0) - (y.rawPosition ?? 0));
-      const line = (c) => `${c.type === 4 ? '📂' : c.type === 2 ? '🔊' : '#'} ${c.name} (${c.id}, typ ${c.type})`;
-      const out = [...chs.filter((c) => !c.parentId && c.type !== 4).map(line)];
-      for (const cat of chs.filter((c) => c.type === 4)) out.push(line(cat), ...chs.filter((c) => c.parentId === cat.id).map((c) => '   ' + line(c)));
-      const roles = [...guild.roles.cache.values()].sort((x, y) => y.position - x.position).map((r) => `@${r.name} (${r.id}${r.managed ? ', bot' : ''}) ${guild.members.cache.filter((m) => m.roles.cache.has(r.id)).size}`);
-      console.log(`🗺️ Struktur von ${guild.name} (${guild.id}):\n${out.join('\n')}\nRollen:\n${roles.join('\n')}`);
-    }
     memberlist.schedule(guild, ctx, 3_000); // list up to date after a restart
     if (!(await invites.load(guild))) console.error(`⚠️ Einladungen auf ${guild.name} nicht lesbar – Recht „Server verwalten“ fehlt`);
     const pr = perms.report(guild, store.guild(guild.id));
