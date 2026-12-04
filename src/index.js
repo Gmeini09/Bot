@@ -112,6 +112,7 @@ client.once(Events.ClientReady, async (c) => {
     if (me?.nickname && /imperium/i.test(me.nickname)) await me.setNickname(me.nickname.replace(/imperium/i, 'Kaiserreich')).catch((e) => console.error('❌ Spitzname nicht geändert:', e.message));
     store.guild(guild.id);
     await rebuild.rebuild(guild, ctx).catch((e) => console.error(`❌ Neuaufbau von ${guild.name} fehlgeschlagen:`, e));
+    await rebuild.syncRoles(guild, ctx).catch((e) => console.error(`❌ Rollen-Übernahme auf ${guild.name} fehlgeschlagen:`, e));
     await adopt.applyLayout(guild, ctx).catch((e) => console.error(`❌ Layout für ${guild.name} fehlgeschlagen:`, e));
     memberlist.schedule(guild, ctx, 3_000); // list up to date after a restart
     if (!(await invites.load(guild))) console.error(`⚠️ Einladungen auf ${guild.name} nicht lesbar – Recht „Server verwalten“ fehlt`);

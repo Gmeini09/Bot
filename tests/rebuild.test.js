@@ -105,3 +105,53 @@ test('rebuild: continues after a crash halfway without duplicates', async () => 
   assert.equal(names.length, new Set(names).size, 'no duplicate channels');
   assert.equal([...G.roles.cache.values()].filter((r) => r.name === '✅・MITGLIED').length, 1);
 });
+
+test('syncRoles: old-server roles copied, placeholders replaced, members get their old roles', async () => {
+  const { syncRoles } = require('../src/rebuild');
+  const { Coll } = require('./fake');
+  const w = world();
+  const G = w.guild;
+  const ctx = makeCtx(w);
+  // old server
+  const s = makeWorld();
+  const S = s.guild;
+  S.roles.cache.delete(S.roles.everyone.id); S.id = SOURCE; S.roles.everyone.id = SOURCE; S.roles.cache.set(SOURCE, S.roles.everyone);
+  const mk = async (name, position, extra = {}) => { const r = await S.roles.create({ name }); Object.assign(r, { position, color: 0xabcdef, hoist: true, permissions: 0n }, extra); return r; };
+  const kaiser = await mk('・KAISER 𓇻', 40);
+  const fuerst = await mk('・FÜRST 𓇻', 30);
+  const mod = await mk('・MOD 𓇻', 20);
+  const gg = await mk('.gg/xvy', 10, { hoist: false });
+  const gw = await mk('giveaway perms', 5);
+  const bot = await mk('Some Bot', 45, { managed: true });
+  w.client.guilds.cache.set(SOURCE, S);
+  const src = ctx.store.guild(SOURCE);
+  Object.assign(src.config, { memberRoleId: gg.id, staffRoleIds: [mod.id], giveawayRoleId: gw.id, memberListRoleIds: [kaiser.id, fuerst.id] });
+  // a user on both servers
+  const alice = w.addUser('Alice');
+  S.members.cache.set(alice.id, { id: alice.id, user: alice.user, roles: { cache: new Coll([[fuerst.id, fuerst], [gg.id, gg]]) } });
+
+  await rebuild(G, ctx);
+  const g = ctx.store.guild(G.id);
+  const placeholderMember = g.rebuild.roles.mitglied;
+  const verified = w.addUser('Bob');
+  await verified.roles.add(placeholderMember);
+
+  await syncRoles(G, ctx);
+  const names = [...G.roles.cache.values()].map((r) => r.name);
+  for (const n of ['・KAISER 𓇻', '・FÜRST 𓇻', '・MOD 𓇻', '.gg/xvy']) assert.ok(names.includes(n), `${n} exists`);
+  assert.ok(!names.includes('Some Bot'), 'managed role not copied');
+  assert.ok(!names.includes('✅・MITGLIED') && !names.includes('🛡️・MOD') && !names.includes('👑・KAISER'), 'placeholders gone');
+  assert.equal(names.filter((n) => n === 'giveaway perms').length, 1, 'no duplicate giveaway role');
+  const role = (n) => G.roles.cache.find((r) => r.name === n);
+  assert.equal(g.config.memberRoleId, role('.gg/xvy').id);
+  assert.ok(g.config.staffRoleIds.includes(role('・MOD 𓇻').id));
+  assert.deepEqual(g.config.memberListRoleIds, [role('・KAISER 𓇻').id, role('・FÜRST 𓇻').id]);
+  assert.ok(alice.roles.cache.has(role('・FÜRST 𓇻').id), 'Alice got FÜRST back');
+  assert.ok(verified.roles.cache.has(role('.gg/xvy').id), 'verified member moved to .gg/xvy');
+  assert.ok(w.owner.roles.cache.has(role('・KAISER 𓇻').id), 'owner moved to KAISER');
+  // channel rights carried over: shop category opens for .gg/xvy
+  const shopCat = G.channels.cache.get(G.channels.cache.get(g.config.shopChannelId).parentId);
+  assert.ok(shopCat.permissionOverwrites.edits.some((e) => e.target === role('.gg/xvy').id && e.perms.ViewChannel === true));
+  // only once
+  assert.equal(await syncRoles(G, ctx), null);
+});

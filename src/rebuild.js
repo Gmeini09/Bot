@@ -2,6 +2,7 @@
 // One-time rebuild of a server from scratch (owner's wish): new roles and channels, then every old channel
 // and every old role the bot may delete is removed. Settings, texts and products are copied from the old main server.
 // Progress is stored, so a crash or restart halfway continues instead of creating everything twice.
+const { PermissionsBitField } = require('discord.js');
 const { postAll } = require('./setup');
 
 const TARGET = '1531989453168578650'; // XV¥ Kaiserreich – the new main server
@@ -78,7 +79,7 @@ async function rebuild(guild, ctx) {
   for (const def of ROLES) {
     let role = st.roles[def.key] && guild.roles.cache.get(st.roles[def.key]);
     if (!role) {
-      role = await guild.roles.create({ name: def.name, color: def.color, hoist: def.hoist, permissions: def.permissions, reason: 'XVY-Bot: Server neu aufgebaut' })
+      role = await guild.roles.create({ name: def.name, colors: { primaryColor: def.color }, color: def.color, hoist: def.hoist, permissions: def.permissions, reason: 'XVY-Bot: Server neu aufgebaut' })
         .catch((e) => { report.push(`⚠️ Rolle ${def.name}: ${e.message}`); return null; });
       if (role) { st.roles[def.key] = role.id; save(); report.push(`➕ Rolle ${def.name}`); }
     }
@@ -177,4 +178,114 @@ async function rebuild(guild, ctx) {
   return { report, lines };
 }
 
-module.exports = { rebuild, TARGET, SOURCE, LAYOUT, ROLES };
+// ---- step 2: the roles of the old main server ----------------------------------------------------------------
+// Every own role of the old server is created here (same name, colour, rights, order) and given to everyone who
+// is on both servers. The bot's own placeholder roles from step 1 are replaced by their old-server counterparts
+// (channel rights carried over, members moved), and the settings point at the old-server roles.
+const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const flags = (bits) => new PermissionsBitField(bits ?? 0n).toArray();
+const overwritesOf = (ch) => (ch.permissionOverwrites?.cache ? [...ch.permissionOverwrites.cache.values()] : ch.overwrites || []);
+
+async function syncRoles(guild, ctx) {
+  if (guild.id !== TARGET) return null;
+  const g = ctx.store.guild(guild.id);
+  if (!g.rebuild?.done) return null;
+  const st = (g.roleSync ||= { map: {}, done: false });
+  if (st.done) return null;
+  const source = ctx.client.guilds.cache.get(SOURCE);
+  if (!source) { console.error('❌ Rollen-Übernahme: alter Server nicht erreichbar'); return null; }
+  const src = ctx.store.guild(SOURCE);
+  const report = [];
+  const save = () => ctx.store.save();
+  console.log(`🎭 Rollen-Übernahme ${source.name} → ${guild.name} startet`);
+  await source.roles.fetch?.().catch(() => {});
+  await guild.roles.fetch?.().catch(() => {});
+  await source.members.fetch?.().catch(() => {});
+  await guild.members.fetch?.().catch(() => {});
+
+  // 1. create the old roles, highest first (a new role starts at the bottom, so the order ends up the same)
+  const old = [...source.roles.cache.values()].filter((r) => r.id !== source.id && !r.managed).sort((a, b) => b.position - a.position);
+  let created = 0;
+  for (const r of old) {
+    let role = st.map[r.id] && guild.roles.cache.get(st.map[r.id]);
+    role ||= guild.roles.cache.find((x) => !x.managed && sameName(x.name, r.name));
+    if (!role) {
+      role = await guild.roles.create({ name: r.name, colors: { primaryColor: r.color || 0 }, color: r.color || 0, hoist: r.hoist, mentionable: r.mentionable, permissions: r.permissions?.bitfield ?? r.permissions ?? 0n, reason: `XVY-Bot: Rolle von ${source.name} übernommen` })
+        .catch((e) => { report.push(`⚠️ Rolle ${r.name}: ${e.message}`); return null; });
+      if (role) created++;
+    }
+    if (role) { st.map[r.id] = role.id; save(); }
+  }
+  report.push(`➕ ${created} Rollen vom alten Server angelegt`);
+  const to = (oldId) => (oldId && st.map[oldId] ? guild.roles.cache.get(st.map[oldId]) : null);
+
+  // 2. the bot's placeholder roles → their counterparts on the old server
+  const R = Object.fromEntries(Object.entries(g.rebuild.roles).map(([k, id]) => [k, guild.roles.cache.get(id)]));
+  const byName = (part) => old.find((r) => r.name.toUpperCase().includes(part));
+  const replace = {
+    mitglied: to(src.config.memberRoleId),
+    mod: to(byName('MOD')?.id),
+    kaiser: to(byName('KAISER')?.id),
+    kunde: to(src.config.customerRoleId),
+    giveaway: to(src.config.giveawayRoleId) || to(old.find((r) => sameName(r.name, 'giveaway perms'))?.id),
+  };
+  for (const [key, target] of Object.entries(replace)) {
+    const mine = R[key];
+    if (!mine || !target || mine.id === target.id) continue;
+    // channel rights: the same overwrite for the old-server role
+    for (const ch of guild.channels.cache.values()) {
+      const ow = overwritesOf(ch).find((o) => o.id === mine.id);
+      if (!ow) continue;
+      const opts = Object.fromEntries([...flags(ow.allow).map((f) => [f, true]), ...flags(ow.deny).map((f) => [f, false])]);
+      await ch.permissionOverwrites.edit(target, opts, { type: 0, reason: 'XVY-Bot: Rolle vom alten Server' }).catch((e) => report.push(`⚠️ Rechte ${ch.name}: ${e.message}`));
+    }
+    // members: whoever has the placeholder gets the real role
+    for (const m of guild.members.cache.filter((x) => x.roles.cache.has(mine.id)).values()) await m.roles.add(target).catch(() => {});
+    await mine.delete('XVY-Bot: durch Rolle vom alten Server ersetzt').then(() => report.push(`🔁 ${mine.name} → ${target.name}`)).catch((e) => report.push(`⚠️ ${mine.name}: ${e.message}`));
+    g.rebuild.roles[key] = target.id;
+    save();
+  }
+
+  // 3. give everyone on both servers their old roles
+  let given = 0;
+  let people = 0;
+  for (const m of guild.members.cache.values()) {
+    if (m.user?.bot) continue;
+    const before = source.members.cache.get(m.id);
+    if (!before) continue;
+    const add = [...before.roles.cache.values()].map((r) => to(r.id)).filter((r) => r && !m.roles.cache.has(r.id));
+    if (!add.length) continue;
+    people++;
+    for (const r of add) await m.roles.add(r, 'XVY-Bot: Rolle vom alten Server').then(() => { given++; }).catch(() => {});
+  }
+  report.push(`👥 ${given} Rollen an ${people} Mitglieder vergeben (wer auf beiden Servern ist)`);
+
+  // 4. settings point at the old-server roles
+  const ids = (list) => (list || []).map((id) => st.map[id]).filter((id) => id && guild.roles.cache.get(id));
+  const c = g.config;
+  const staff = [...new Set([...ids(src.config.staffRoleIds), replace.kaiser?.id, replace.mod?.id, R.kaiser?.id, R.mod?.id].filter((id) => id && guild.roles.cache.get(id)))];
+  if (staff.length) c.staffRoleIds = staff;
+  c.memberRoleId = (replace.mitglied || R.mitglied)?.id ?? c.memberRoleId;
+  c.customerRoleId = (replace.kunde || R.kunde)?.id ?? c.customerRoleId;
+  c.giveawayRoleId = (replace.giveaway || R.giveaway)?.id ?? c.giveawayRoleId;
+  const list = ids(src.config.memberListRoleIds);
+  if (list.length) c.memberListRoleIds = list;
+  st.done = true;
+  save();
+
+  // panels mention roles (verification) – post them again
+  const lines = await postAll(guild, g, ctx).catch((e) => [`❌ Panels: ${e.message}`]);
+  save();
+  await ctx.log(guild, { title: '🎭 Rollen vom alten Server übernommen', description: [...report, '', ...lines].join('\n').slice(0, 4000), color: 0xc9a227 });
+  console.log(`🎭 Rollen-Übernahme fertig:\n${report.join('\n')}`);
+
+  // what the old server's channels look like, for the next step
+  const chs = [...source.channels.cache.values()].sort((x, y) => (x.rawPosition ?? 0) - (y.rawPosition ?? 0));
+  const line = (x) => `${x.type === 4 ? '📂' : x.type === 2 ? '🔊' : '#'} ${x.name} (${x.id})`;
+  const out = chs.filter((x) => !x.parentId && x.type !== 4).map(line);
+  for (const cat of chs.filter((x) => x.type === 4)) out.push(line(cat), ...chs.filter((x) => x.parentId === cat.id).map((x) => '   ' + line(x)));
+  console.log(`🗺️ Kanäle von ${source.name}:\n${out.join('\n')}`);
+  return { report };
+}
+
+module.exports = { rebuild, syncRoles, TARGET, SOURCE, LAYOUT, ROLES };
