@@ -110,11 +110,17 @@ client.once(Events.ClientReady, async (c) => {
     await guild.members.fetch().catch((e) => console.error('❌ Mitglieder nicht geladen:', e.message)); // full list for the member list
     const me = guild.members.me;
     if (me?.nickname && /imperium/i.test(me.nickname)) await me.setNickname(me.nickname.replace(/imperium/i, 'Kaiserreich')).catch((e) => console.error('❌ Spitzname nicht geändert:', e.message));
-    store.guild(guild.id);
+    if (tickets.ensureLeads(guild, store.guild(guild.id))) console.log(`🔒 Leitung (Bewerbungen) auf ${guild.name}: ${store.guild(guild.id).config.leadRoleIds.map((id) => guild.roles.cache.get(id)?.name).join(', ') || '– (ganzes Team)'}`);
     await rebuild.rebuild(guild, ctx).catch((e) => console.error(`❌ Neuaufbau von ${guild.name} fehlgeschlagen:`, e));
     await rebuild.syncRoles(guild, ctx).catch((e) => console.error(`❌ Rollen-Übernahme auf ${guild.name} fehlgeschlagen:`, e));
     await adopt.applyLayout(guild, ctx).catch((e) => console.error(`❌ Layout für ${guild.name} fehlgeschlagen:`, e));
     memberlist.schedule(guild, ctx, 3_000); // list up to date after a restart
+    { // ticket panel text of the new ticket system – updated once
+      const g = store.guild(guild.id);
+      if (g.ticketPanelVersion !== 2 && g.config.supportChannelId && guild.channels.cache.get(g.config.supportChannelId)) {
+        await setup.postPanel(guild, g, 'tickets', g.config.supportChannelId, tickets.panel(g)).then(() => { g.ticketPanelVersion = 2; store.save(); console.log(`🎫 Ticket-Panel auf ${guild.name} aktualisiert`); }).catch((e) => console.error('❌ Ticket-Panel:', e.message));
+      }
+    }
     if (!(await invites.load(guild))) console.error(`⚠️ Einladungen auf ${guild.name} nicht lesbar – Recht „Server verwalten“ fehlt`);
     const pr = perms.report(guild, store.guild(guild.id));
     console.log(`🔐 Rechte auf ${guild.name}:\n${pr.lines.join('\n').replace(/<#(\d+)>/g, '#$1')}`);
@@ -138,6 +144,8 @@ const BUTTONS = {
   'ticket:close': tickets.onCloseButton,
   'ticket:close:yes': tickets.onCloseConfirm,
   'ticket:close:no': tickets.onCloseConfirm,
+  'ticket:reopen': tickets.onReopen,
+  'ticket:delete': tickets.onDelete,
   'shop:cart': shop.onCart,
   'shop:clear': shop.onClear,
   'shop:checkout': shop.onCheckout,
@@ -180,6 +188,9 @@ const COMMAND_HANDLERS = {
 const MOD = new Set(['warn', 'warns', 'unwarn', 'timeout', 'untimeout', 'kick', 'ban', 'unban', 'clear', 'lock', 'unlock', 'slowmode', 'raidmode']);
 
 async function route(i) {
+  // ticket rating comes as a DM
+  if (i.isButton?.() && i.customId.startsWith('trate:')) return tickets.onRateButton(i, ctx);
+  if (i.isModalSubmit?.() && i.customId.startsWith('tratem:')) return tickets.onRateModal(i, ctx);
   if (!i.inGuild()) return null;
   // "ephemeral" (flag 64) only belongs to the first reply – editing a deferred reply must not send it again
   if (i.editReply) { const edit = i.editReply.bind(i); i.editReply = (p) => edit(p && typeof p === 'object' ? { ...p, flags: undefined } : p); }

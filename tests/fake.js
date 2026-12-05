@@ -52,6 +52,8 @@ class Channel {
   async delete() { this.deleted = true; this.guild.channels.cache.delete(this.id); }
   async bulkDelete(list) { const c = new Coll(); for (const m of list) { m.deleted = true; this.messages.cache.delete(m.id); c.set(m.id, m); } return c; }
   async setRateLimitPerUser(s) { this.slowmode = s; }
+  async setParent(id) { this.parentId = id; return this; }
+  async setName(n) { this.name = n; return this; }
   toString() { return `<#${this.id}>`; }
 }
 

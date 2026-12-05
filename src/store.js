@@ -17,6 +17,7 @@ function defaultGuild() {
       name: 'XVY Kaiserreich',
       color: 0xc9a227,
       staffRoleIds: [], // team roles: see tickets/orders, exempt from automod
+      leadRoleIds: [], // leadership: the only ones who see applications (Bewerbung)
       memberRoleId: null,
       customerRoleId: null,
       welcomeChannelId: null,
@@ -43,6 +44,8 @@ function defaultGuild() {
       memberListChannelId: null, // member list: hoisted roles and their members
       memberListRoleIds: [], // empty = every hoisted role
       ticketAutoClose: { enabled: true, remindHours: 48, closeHours: 24 }, // no reply → reminder, then closed
+      closedCategoryId: null, // archive for closed tickets (created on the first close)
+      ticketArchiveDays: 7, // archived tickets are deleted after this many days
       welcomeCard: true, // welcome message with a picture (avatar, name, member number)
       paymentInfo: 'Die Zahlungsinformationen erhältst du im Bestell-Ticket vom Team.',
       currency: 'EUR',
@@ -63,6 +66,8 @@ function defaultGuild() {
     },
     panels: {},
     tickets: {},
+    archived: {}, // closed tickets still in the archive category
+    ticketHistory: [], // closed tickets: who, how fast, rating – for /ticket statistik
     ticketCounter: 0,
     warns: {},
     products: {},
@@ -89,8 +94,10 @@ function migrate(g) {
   if (!Array.isArray(out.config.staffRoleIds)) out.config.staffRoleIds = [];
   if (out.config.staffRoleId && !out.config.staffRoleIds.includes(out.config.staffRoleId)) out.config.staffRoleIds.push(out.config.staffRoleId);
   delete out.config.staffRoleId;
-  for (const k of ['panels', 'tickets', 'warns', 'products', 'carts', 'orders', 'giveaways', 'discounts']) if (!out[k] || typeof out[k] !== 'object') out[k] = {};
+  for (const k of ['panels', 'tickets', 'archived', 'warns', 'products', 'carts', 'orders', 'giveaways', 'discounts']) if (!out[k] || typeof out[k] !== 'object') out[k] = {};
   if (!Array.isArray(out.selfRoles)) out.selfRoles = [];
+  if (!Array.isArray(out.ticketHistory)) out.ticketHistory = [];
+  if (!Array.isArray(out.config.leadRoleIds)) out.config.leadRoleIds = [];
   if (!out.invites || typeof out.invites !== 'object') out.invites = { members: {}, stats: {} };
   out.invites.members ||= {};
   out.invites.stats ||= {};
@@ -119,8 +126,8 @@ class Store {
   guild(id) {
     const cur = this.data.guilds[id];
     if (!cur) this.data.guilds[id] = defaultGuild();
-    else if (!cur.__v || cur.__v < 4) this.data.guilds[id] = migrate(cur);
-    this.data.guilds[id].__v = 4;
+    else if (!cur.__v || cur.__v < 5) this.data.guilds[id] = migrate(cur);
+    this.data.guilds[id].__v = 5;
     return this.data.guilds[id];
   }
 

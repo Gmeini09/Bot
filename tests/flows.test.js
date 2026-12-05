@@ -190,11 +190,16 @@ test('ticket: open via menu + modal, one per user, claim, add member, close with
   await tickets.onCloseConfirm(yes, ctx);
   assert.equal(g.tickets[chId], undefined);
   const log = world.guild.channels.cache.get(g.config.ticketLogChannelId).messages.cache.last();
-  assert.ok(log.payload.files[0].attachment.toString().includes('Antwort vom Team'), 'transcript in log');
+  const html = log.payload.files[0].attachment.toString();
+  assert.match(log.payload.files[0].name, /\.html$/);
+  assert.ok(html.includes('Antwort vom Team'), 'HTML transcript in log');
   assert.equal(u.user.dms.length, 1, 'creator gets the transcript by DM');
-  t.mock.timers.tick(5000);
-  await new Promise((r) => setImmediate(r));
-  assert.ok(ch.deleted, 'channel deleted after 5 s');
+  assert.match(JSON.stringify(u.user.dms[0].components), /trate:/, 'with rating buttons');
+  // archived instead of deleted
+  assert.ok(!ch.deleted);
+  assert.equal(ch.parentId, g.config.closedCategoryId);
+  assert.ok(g.archived[chId]);
+  assert.ok(ch.permissionOverwrites.edits.some((e) => e.target === u.id && e.deleted), 'creator loses access');
 });
 
 test('shop: products, panel, cart, order channel, status buttons, customer role', async (t) => {

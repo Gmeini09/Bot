@@ -12,10 +12,10 @@ function show(g) {
   return embed(g, {
     title: `⚙️ Einstellungen – ${c.name}`,
     fields: [
-      { name: 'Rollen', value: `Team: ${(c.staffRoleIds || []).map(ro).join(' ') || '–'}\nVerifiziert: ${ro(c.memberRoleId)}\nKunde: ${ro(c.customerRoleId)}`, inline: true },
+      { name: 'Rollen', value: `Team: ${(c.staffRoleIds || []).map(ro).join(' ') || '–'}\nLeitung (Bewerbungen): ${(c.leadRoleIds || []).map(ro).join(' ') || '– (ganzes Team)'}\nVerifiziert: ${ro(c.memberRoleId)}\nKunde: ${ro(c.customerRoleId)}`, inline: true },
       { name: 'Kanäle', value: `Willkommen: ${ch(c.welcomeChannelId)}\nVerifizieren: ${ch(c.verifyChannelId)}\nShop: ${ch(c.shopChannelId)}\nTickets: ${ch(c.supportChannelId)}\nMod-Log: ${ch(c.modLogChannelId)}\nTicket-Log: ${ch(c.ticketLogChannelId)}\nTicket-Kategorie: ${ch(c.ticketCategoryId)}\nBestell-Kategorie: ${ch(c.orderCategoryId)}\nGiveaways: ${ch(c.giveawayChannelId)}\nFeedback: ${ch(c.feedbackChannelId)}\nRollen-Panel: ${ch(c.rolesChannelId)}\nMitgliederliste: ${ch(c.memberListChannelId)}`, inline: true },
       { name: 'Verifizierung', value: `Captcha: ${onOff(c.captcha)} · Willkommensbild: ${onOff(c.welcomeCard)}` },
-      { name: 'Tickets', value: c.ticketAutoClose?.enabled ? `Auto-Schließen: 🟢 Erinnerung nach ${c.ticketAutoClose.remindHours} h, geschlossen ${c.ticketAutoClose.closeHours} h später` : 'Auto-Schließen: 🔴 aus' },
+      { name: 'Tickets', value: `${c.ticketAutoClose?.enabled ? `Auto-Schließen: 🟢 Erinnerung nach ${c.ticketAutoClose.remindHours} h, geschlossen ${c.ticketAutoClose.closeHours} h später` : 'Auto-Schließen: 🔴 aus'}\nArchiv: ${c.ticketArchiveDays ?? 7} Tage${c.closedCategoryId ? ` in ${ch(c.closedCategoryId)}` : ''}` },
       { name: 'Automod', value: `Gesamt: ${onOff(a.enabled)} · Spam: ${onOff(a.spam)} · Einladungen: ${onOff(a.invites)}\nMax. Erwähnungen: ${a.maxMentions} · Timeout ab ${a.warnTimeoutAt || '–'} Verwarnungen\nMindestalter: ${a.minAccountAgeDays ? `${a.minAccountAgeDays} Tage` : 'aus'} · Raid ab ${a.raidJoins} Beitritten in ${a.raidSeconds} s` },
       { name: 'Zahlung', value: c.paymentInfo },
       { name: 'Willkommenstext', value: c.welcomeText },
@@ -37,6 +37,10 @@ async function onCommand(interaction, ctx) {
   } else if (sub === 'teamrolle') {
     const id = o.getRole('rolle', true).id;
     c.staffRoleIds = (c.staffRoleIds || []).includes(id) ? c.staffRoleIds.filter((x) => x !== id) : [...(c.staffRoleIds || []), id];
+  } else if (sub === 'leitung') {
+    const id = o.getRole('rolle', true).id;
+    c.leadRoleIds = (c.leadRoleIds || []).includes(id) ? c.leadRoleIds.filter((x) => x !== id) : [...(c.leadRoleIds || []), id];
+    c.leadRolesInit = true;
   } else if (sub === 'kundenrolle') c.customerRoleId = o.getRole('rolle')?.id ?? null;
   else if (sub === 'kanal') {
     const key = o.getString('art', true);
@@ -59,6 +63,7 @@ async function onCommand(interaction, ctx) {
     if (o.getBoolean('aktiv') !== null) t.enabled = o.getBoolean('aktiv');
     if (o.getInteger('erinnerung_stunden') !== null) t.remindHours = o.getInteger('erinnerung_stunden');
     if (o.getInteger('schliessen_stunden') !== null) t.closeHours = o.getInteger('schliessen_stunden');
+    if (o.getInteger('archiv_tage') !== null) c.ticketArchiveDays = o.getInteger('archiv_tage');
   }
   else if (sub === 'automod') {
     const a = c.automod;

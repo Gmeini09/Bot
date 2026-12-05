@@ -22,6 +22,7 @@ const COMMANDS = [
     sub('name', 'Name, der in Embeds steht', [opt(T.STRING, 'name', 'z. B. XVY Kaiserreich', { required: true, max_length: 60 })]),
     sub('farbe', 'Farbe der Embeds', [opt(T.STRING, 'hex', 'z. B. #c9a227', { required: true, max_length: 9 })]),
     sub('teamrolle', 'Team-Rolle hinzufügen oder entfernen (sieht Tickets und Bestellungen)', [opt(T.ROLE, 'rolle', 'Rolle', { required: true })]),
+    sub('leitung', 'Leitungs-Rolle hinzufügen oder entfernen (nur sie sieht Bewerbungen)', [opt(T.ROLE, 'rolle', 'Rolle', { required: true })]),
     sub('mitgliedrolle', 'Rolle nach der Verifizierung', [opt(T.ROLE, 'rolle', 'Rolle', { required: true })]),
     sub('kundenrolle', 'Rolle nach einer gelieferten Bestellung (leer = keine)', [opt(T.ROLE, 'rolle', 'Rolle')]),
     sub('kanal', 'Kanal für ein Panel, die Logs oder die Ticket-Kategorie', [
@@ -44,6 +45,7 @@ const COMMANDS = [
       opt(T.BOOLEAN, 'aktiv', 'An oder aus'),
       opt(T.INTEGER, 'erinnerung_stunden', 'Nach so vielen Stunden ohne Nachricht erinnern (Standard 48)', { min_value: 1, max_value: 720 }),
       opt(T.INTEGER, 'schliessen_stunden', 'So viele Stunden nach der Erinnerung schließen (Standard 24)', { min_value: 1, max_value: 720 }),
+      opt(T.INTEGER, 'archiv_tage', 'Geschlossene Tickets so viele Tage im Archiv behalten (Standard 7)', { min_value: 1, max_value: 90 }),
     ]),
     sub('automod', 'Automatischer Schutz', [
       opt(T.BOOLEAN, 'aktiv', 'Automod insgesamt an/aus'),
@@ -79,6 +81,7 @@ const COMMANDS = [
     sub('hinzufuegen', 'Mitglied zum Ticket hinzufügen', [user()]),
     sub('entfernen', 'Mitglied aus dem Ticket entfernen', [user()]),
     sub('schliessen', 'Ticket schließen', [reason()]),
+    sub('statistik', 'Wer hat wie viele Tickets bearbeitet, Bewertungen, Antwortzeit', [opt(T.INTEGER, 'tage', 'Nur die letzten X Tage (leer = gesamt)', { min_value: 1, max_value: 365 })]),
   ]),
   base('warn', 'Mitglied verwarnen', P.MODERATE, [user(), reason(true)]),
   base('warns', 'Verwarnungen eines Mitglieds', P.MODERATE, [user()]),
