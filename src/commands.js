@@ -130,6 +130,11 @@ const COMMANDS = [
   ]),
   base('backup', 'Aktuelle Bot-Daten als Datei (nur Owner/Admins)', P.ADMIN),
   base('rechte', 'Prüft, ob dem Bot Rechte fehlen', P.ADMIN),
+  base('roleall', 'Allen Mitgliedern eine Rolle geben oder wegnehmen', P.ADMIN, [
+    opt(T.ROLE, 'rolle', 'Welche Rolle', { required: true }),
+    opt(T.STRING, 'aktion', 'Geben oder wegnehmen (Standard: geben)', { choices: [{ name: 'Geben', value: 'geben' }, { name: 'Wegnehmen', value: 'entfernen' }] }),
+    opt(T.STRING, 'wer', 'Wer (Standard: nur Menschen)', { choices: [{ name: 'Nur Menschen', value: 'menschen' }, { name: 'Alle inkl. Bots', value: 'alle' }, { name: 'Nur Bots', value: 'bots' }] }),
+  ]),
   base('raidmode', 'Raid-Modus beenden oder starten', P.MODERATE, [opt(T.BOOLEAN, 'an', 'An oder aus', { required: true })]),
 ];
 

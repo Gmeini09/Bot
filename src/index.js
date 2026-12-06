@@ -8,6 +8,7 @@ const { COMMANDS } = require('./commands');
 const { embed, fail, button, row, BTN, modal } = require('./ui');
 const setup = require('./setup');
 const rebuild = require('./rebuild');
+const roleall = require('./roleall');
 const verify = require('./verify');
 const tickets = require('./tickets');
 const shop = require('./shop');
@@ -184,7 +185,7 @@ async function onPermsFix(i) {
 const COMMAND_HANDLERS = {
   setup: setup.runSetup, panel: setup.repostPanel, config: config.onCommand, produkt: shop.onProductCommand, ticket: tickets.onCommand,
   giveaway: giveaway.onCommand, rollen: roles.onCommand, stats: stats.onCommand,
-  rabatt: shop.onDiscountCommand, invites: invites.onCommand, backup: backup.onCommand, rechte: onPermsCommand,
+  rabatt: shop.onDiscountCommand, invites: invites.onCommand, backup: backup.onCommand, rechte: onPermsCommand, roleall: roleall.onCommand,
 };
 const MOD = new Set(['warn', 'warns', 'unwarn', 'timeout', 'untimeout', 'kick', 'ban', 'unban', 'clear', 'lock', 'unlock', 'slowmode', 'raidmode']);
 
@@ -204,6 +205,7 @@ async function route(i) {
   if (i.isButton()) {
     if (BUTTONS[i.customId]) return BUTTONS[i.customId](i, ctx);
     if (i.customId.startsWith('gw:')) return giveaway.onJoin(i, ctx);
+    if (i.customId.startsWith('roleall:')) return roleall.onButton(i, ctx);
     if (i.customId.startsWith('role:')) return roles.onButton(i, ctx);
     if (i.customId.startsWith('fb:')) return shop.onFeedbackButton(i, ctx);
     if (i.customId.startsWith('restock:')) return shop.onRestock(i, ctx);
