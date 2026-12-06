@@ -113,6 +113,7 @@ client.once(Events.ClientReady, async (c) => {
     if (tickets.ensureLeads(guild, store.guild(guild.id))) console.log(`🔒 Leitung (Bewerbungen) auf ${guild.name}: ${store.guild(guild.id).config.leadRoleIds.map((id) => guild.roles.cache.get(id)?.name).join(', ') || '– (ganzes Team)'}`);
     await rebuild.rebuild(guild, ctx).catch((e) => console.error(`❌ Neuaufbau von ${guild.name} fehlgeschlagen:`, e));
     await rebuild.syncRoles(guild, ctx).catch((e) => console.error(`❌ Rollen-Übernahme auf ${guild.name} fehlgeschlagen:`, e));
+    await rebuild.mirrorChannels(guild, ctx).catch((e) => console.error(`❌ Kanal-Übernahme auf ${guild.name} fehlgeschlagen:`, e));
     await adopt.applyLayout(guild, ctx).catch((e) => console.error(`❌ Layout für ${guild.name} fehlgeschlagen:`, e));
     memberlist.schedule(guild, ctx, 3_000); // list up to date after a restart
     { // ticket panel text of the new ticket system – updated once

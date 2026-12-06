@@ -288,4 +288,116 @@ async function syncRoles(guild, ctx) {
   return { report };
 }
 
-module.exports = { rebuild, syncRoles, TARGET, SOURCE, LAYOUT, ROLES };
+// ---- step 3: the channels of the old main server ------------------------------------------------------------
+// Categories and channels are created like on the old server (same names, order, topics and rights – with the
+// copied roles), the bot's settings point at the new channels, open tickets move into the new ticket category,
+// the archive stays, and the bot's own channels from step 1 are removed.
+const PERM_CH_TYPES = new Set([0, 2, 4, 5, 13, 15]);
+const bitsOf = (v) => new PermissionsBitField(v ?? 0n).bitfield;
+const CH_KEYS = ['welcomeChannelId', 'verifyChannelId', 'shopChannelId', 'supportChannelId', 'modLogChannelId', 'ticketLogChannelId', 'ticketCategoryId', 'orderCategoryId', 'giveawayChannelId', 'feedbackChannelId', 'memberListChannelId', 'rolesChannelId'];
+
+async function mirrorChannels(guild, ctx) {
+  if (guild.id !== TARGET) return null;
+  const g = ctx.store.guild(guild.id);
+  if (!g.rebuild?.done || !g.roleSync?.done) return null;
+  const st = (g.mirror ||= { map: {}, done: false });
+  if (st.done) return null;
+  const source = ctx.client.guilds.cache.get(SOURCE);
+  if (!source) { console.error('❌ Kanal-Übernahme: alter Server nicht erreichbar'); return null; }
+  const src = ctx.store.guild(SOURCE);
+  const report = [];
+  const save = () => ctx.store.save();
+  console.log(`🧱 Kanal-Übernahme ${source.name} → ${guild.name} startet`);
+  await source.channels.fetch?.().catch(() => {});
+  await guild.channels.fetch?.().catch(() => {});
+  await guild.members.fetch?.().catch(() => {});
+
+  // tickets and orders of the old server are not copied
+  const skip = new Set([...Object.keys(src.tickets || {}), ...Object.keys(src.archived || {}), ...Object.values(src.orders || {}).map((o) => o.channelId)]);
+  const all = [...source.channels.cache.values()].filter((c) => PERM_CH_TYPES.has(c.type) && !skip.has(c.id) && !c.isThread?.());
+  const pos = (c) => c.rawPosition ?? c.position ?? 0;
+  const cats = all.filter((c) => c.type === 4).sort((a, b) => pos(a) - pos(b));
+  const loose = all.filter((c) => c.type !== 4 && !c.parentId).sort((a, b) => pos(a) - pos(b));
+  const order = [...loose];
+  for (const cat of cats) order.push(cat, ...all.filter((c) => c.parentId === cat.id && c.type !== 4).sort((a, b) => (a.type === 2) - (b.type === 2) || pos(a) - pos(b)));
+
+  // rights: roles via the role map, @everyone, members who are here; the bot's extra team roles like the old team
+  const roleMap = { ...(g.roleSync.map || {}), [source.id]: guild.id };
+  const srcStaff = new Set(src.config.staffRoleIds || []);
+  const mapped = new Set(Object.values(roleMap));
+  const extraTeam = (g.config.staffRoleIds || []).filter((id) => !mapped.has(id) && guild.roles.cache.get(id));
+  const rights = (ch) => {
+    const out = [];
+    let team = null;
+    for (const ow of overwritesOf(ch)) {
+      const allow = bitsOf(ow.allow), deny = bitsOf(ow.deny);
+      if (ow.type === 0) {
+        const id = roleMap[ow.id];
+        if (id && guild.roles.cache.get(id)) out.push({ id, type: 0, allow, deny });
+        if (srcStaff.has(ow.id) && !team) team = { allow, deny };
+      } else if (ow.type === 1 && ow.id !== source.members.me?.id && guild.members.cache.get(ow.id)) out.push({ id: ow.id, type: 1, allow, deny });
+    }
+    if (team) for (const id of extraTeam) out.push({ id, type: 0, ...team });
+    return out;
+  };
+
+  let created = 0;
+  for (const c of order) {
+    if (st.map[c.id] && guild.channels.cache.get(st.map[c.id])) continue;
+    const parent = c.parentId ? st.map[c.parentId] : null;
+    const base = { name: c.name, parent: parent || undefined, permissionOverwrites: rights(c), reason: `XVY-Bot: Kanal von ${source.name} übernommen` };
+    if (c.type === 0 || c.type === 5 || c.type === 15) Object.assign(base, { topic: c.topic || undefined, nsfw: !!c.nsfw, rateLimitPerUser: c.rateLimitPerUser || 0 });
+    if (c.type === 2 || c.type === 13) Object.assign(base, { userLimit: c.userLimit || 0 });
+    let ch = await guild.channels.create({ ...base, type: c.type }).catch((e) => (c.type === 5 || c.type === 15 || c.type === 13 ? null : (report.push(`⚠️ ${c.name}: ${e.message}`), null)));
+    // announcement / forum / stage need Community – fall back to a normal text or voice channel
+    if (!ch && (c.type === 5 || c.type === 15)) ch = await guild.channels.create({ ...base, type: 0 }).catch((e) => { report.push(`⚠️ ${c.name}: ${e.message}`); return null; });
+    if (!ch && c.type === 13) ch = await guild.channels.create({ ...base, type: 2 }).catch((e) => { report.push(`⚠️ ${c.name}: ${e.message}`); return null; });
+    if (ch) { st.map[c.id] = ch.id; created++; save(); }
+  }
+  report.push(`➕ ${created} Kanäle und Kategorien vom alten Server angelegt`);
+  const to = (oldId) => (oldId && st.map[oldId] && guild.channels.cache.get(st.map[oldId]) ? st.map[oldId] : null);
+
+  // settings → new channels (only where the old server had one)
+  const c = g.config;
+  for (const key of CH_KEYS) { const id = to(src.config[key]); if (id) c[key] = id; }
+  report.push(`⚙️ Bot-Kanäle: ${CH_KEYS.filter((k) => c[k] && to(src.config[k]) === c[k]).length} umgestellt`);
+
+  // community channels may point at channels that are removed below
+  if (guild.edit) {
+    const patch = {};
+    if (guild.rulesChannelId) patch.rulesChannel = to(source.rulesChannelId) || c.verifyChannelId;
+    if (guild.publicUpdatesChannelId) patch.publicUpdatesChannel = to(source.publicUpdatesChannelId) || c.modLogChannelId;
+    if (guild.safetyAlertsChannelId) patch.safetyAlertsChannel = to(source.safetyAlertsChannelId) || c.modLogChannelId;
+    if (Object.keys(patch).length) await guild.edit({ ...patch, reason: 'XVY-Bot: Kanäle übernommen' }).catch((e) => report.push(`⚠️ Community-Kanäle: ${e.message}`));
+  }
+
+  // open tickets and orders → new categories
+  let moved = 0;
+  for (const [id, cat] of [...Object.keys(g.tickets).map((id) => [id, c.ticketCategoryId]), ...Object.values(g.orders).filter((o) => !o.closedAt).map((o) => [o.channelId, c.orderCategoryId])]) {
+    const ch = guild.channels.cache.get(id);
+    if (ch && cat && ch.parentId !== cat) await ch.setParent(cat, { lockPermissions: false, reason: 'XVY-Bot: neue Kategorie' }).then(() => { moved++; }).catch(() => {});
+  }
+  if (moved) report.push(`🎫 ${moved} offene Tickets/Bestellungen verschoben`);
+
+  // the bot's channels from step 1 go (archive, tickets and everything else stays)
+  const keepIds = new Set([...Object.keys(g.tickets), ...Object.keys(g.archived), ...Object.values(g.orders).map((o) => o.channelId), c.closedCategoryId, ...Object.values(st.map)]);
+  const mine = Object.values(g.rebuild.channels).map((id) => guild.channels.cache.get(id)).filter((ch) => ch && !keepIds.has(ch.id));
+  let deleted = 0;
+  for (const ch of [...mine.filter((x) => x.type !== 4), ...mine.filter((x) => x.type === 4)]) {
+    if (ch.type === 4 && guild.channels.cache.some((x) => x.parentId === ch.id)) { report.push(`⚠️ Kategorie ${ch.name} nicht leer – bleibt`); continue; }
+    await ch.delete('XVY-Bot: durch Kanäle vom alten Server ersetzt').then(() => { deleted++; }).catch((e) => report.push(`⚠️ ${ch.name}: ${e.message}`));
+  }
+  report.push(`🗑️ ${deleted} Kanäle der bisherigen Struktur gelöscht`);
+
+  g.panels = {};
+  g.ticketPanelVersion = 2;
+  st.done = true;
+  save();
+  const lines = await postAll(guild, g, ctx).catch((e) => [`❌ Panels: ${e.message}`]);
+  save();
+  await ctx.log(guild, { title: '🧱 Kanäle vom alten Server übernommen', description: [...report, '', ...lines].join('\n').slice(0, 4000), color: 0xc9a227 });
+  console.log(`🧱 Kanal-Übernahme fertig:\n${[...report, ...lines].join('\n')}`);
+  return { report, lines };
+}
+
+module.exports = { rebuild, syncRoles, mirrorChannels, TARGET, SOURCE, LAYOUT, ROLES };

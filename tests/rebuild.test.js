@@ -155,3 +155,57 @@ test('syncRoles: old-server roles copied, placeholders replaced, members get the
   // only once
   assert.equal(await syncRoles(G, ctx), null);
 });
+
+test('mirrorChannels: old channels with mapped rights, settings moved, tickets kept, own structure gone', async () => {
+  const { syncRoles, mirrorChannels } = require('../src/rebuild');
+  const w = world();
+  const G = w.guild;
+  const ctx = makeCtx(w);
+  const s = makeWorld();
+  const S = s.guild;
+  S.roles.cache.delete(S.roles.everyone.id); S.id = SOURCE; S.roles.everyone.id = SOURCE; S.roles.cache.set(SOURCE, S.roles.everyone);
+  const volk = await S.roles.create({ name: '・VOLK 𓇻' }); volk.position = 5;
+  const graf = await S.roles.create({ name: '・GRAF 𓇻' }); graf.position = 20;
+  w.client.guilds.cache.set(SOURCE, S);
+  const VIEW = 1n << 10n;
+  const mk = (name, type, parent, overwrites = []) => S.channels.create({ name, type, parent, permissionOverwrites: overwrites, topic: type === 0 ? `Thema ${name}` : undefined });
+  const welcomeCat = await mk('।︱ ᴡɪʟʟᴋᴏᴍᴍᴇɴ ︱।', 4, null, [{ id: SOURCE, type: 0, allow: VIEW }]);
+  const wilk = await mk('✋┇wilkommen', 0, welcomeCat.id);
+  const shopCat = await mk('।︱Shop︱।', 4, null, [{ id: SOURCE, type: 0, deny: VIEW }, { id: volk.id, type: 0, allow: VIEW }]);
+  const bestellen = await mk('🛒┇bestellen', 0, shopCat.id, [{ id: SOURCE, type: 0, deny: VIEW }, { id: volk.id, type: 0, allow: VIEW }]);
+  const ticketCat = await mk('।︱OFFENE TICKETS︱।', 4);
+  const oldTicket = await mk('bewerbung-0046-gio', 0, ticketCat.id);
+  const talk = await mk('🔊┇Talk 1', 2, shopCat.id, [{ id: graf.id, type: 0, allow: VIEW }]);
+  const src = ctx.store.guild(SOURCE);
+  Object.assign(src.config, { memberRoleId: volk.id, welcomeChannelId: wilk.id, shopChannelId: bestellen.id, ticketCategoryId: ticketCat.id });
+  src.tickets[oldTicket.id] = { no: 46, userId: '1' };
+
+  await rebuild(G, ctx);
+  await syncRoles(G, ctx);
+  const g = ctx.store.guild(G.id);
+  // an open ticket on the new server
+  const u = w.addUser('kunde');
+  const tk = await G.channels.create({ name: 'support-0003-kunde', type: 0, parent: g.config.ticketCategoryId });
+  g.tickets[tk.id] = { no: 3, userId: u.id, type: 'support', openedAt: Date.now() };
+  const ownShop = G.channels.cache.get(g.rebuild.channels.shop);
+
+  const res = await mirrorChannels(G, ctx);
+  assert.ok(res);
+  const byName = (n) => [...G.channels.cache.values()].find((c) => c.name === n);
+  for (const n of ['।︱ ᴡɪʟʟᴋᴏᴍᴍᴇɴ ︱।', '✋┇wilkommen', '।︱Shop︱।', '🛒┇bestellen', '🔊┇Talk 1', '।︱OFFENE TICKETS︱।']) assert.ok(byName(n), `${n} created`);
+  assert.ok(!byName('bewerbung-0046-gio'), 'old tickets not copied');
+  assert.equal(byName('🛒┇bestellen').parentId, byName('।︱Shop︱।').id);
+  assert.equal(byName('✋┇wilkommen').topic, 'Thema ✋┇wilkommen');
+  assert.equal(byName('🔊┇Talk 1').type, 2);
+  const newVolk = G.roles.cache.find((r) => r.name === '・VOLK 𓇻');
+  assert.ok(byName('🛒┇bestellen').overwrites.some((o) => o.id === newVolk.id && o.allow === VIEW), 'role rights mapped');
+  assert.ok(byName('🛒┇bestellen').overwrites.some((o) => o.id === TARGET && o.deny === VIEW), '@everyone mapped');
+  assert.equal(g.config.shopChannelId, byName('🛒┇bestellen').id);
+  assert.equal(g.config.welcomeChannelId, byName('✋┇wilkommen').id);
+  assert.equal(g.config.ticketCategoryId, byName('।︱OFFENE TICKETS︱।').id);
+  assert.equal(tk.parentId, g.config.ticketCategoryId, 'open ticket moved');
+  assert.ok(!tk.deleted);
+  assert.ok(ownShop.deleted, 'own structure removed');
+  assert.ok(byName('🛒┇bestellen').messages.cache.size >= 1, 'shop panel posted in the new channel');
+  assert.equal(await mirrorChannels(G, ctx), null, 'only once');
+});
