@@ -19,19 +19,28 @@ const DEFAULT_QUESTIONS = {
     { id: 'bestellnr', label: 'Bestellnummer (falls vorhanden)', max: 20, required: false, placeholder: 'z. B. #0012' },
     { id: 'topic', label: 'Was ist deine Frage?', style: 'long', max: 1000 },
   ],
-  bewerbung: [
-    { id: 'name', label: 'Name und Alter', max: 60, placeholder: 'z. B. Max, 17' },
-    { id: 'rolle', label: 'Als was bewirbst du dich?', max: 100, placeholder: 'z. B. Moderator, Editor, Designer' },
-    { id: 'erfahrung', label: 'Welche Erfahrung hast du?', style: 'long', max: 1000, placeholder: 'Andere Server, Projekte, Skills …' },
-    { id: 'warum', label: 'Warum sollen wir dich nehmen?', style: 'long', max: 1000 },
-    { id: 'zeit', label: 'Wie viele Stunden pro Woche bist du aktiv?', max: 50, placeholder: 'z. B. 10' },
-  ],
+  bewerbung: [], // no form – the template below is posted in the ticket instead
   report: [
     { id: 'wer', label: 'Wen meldest du? (Name oder ID)', max: 100 },
     { id: 'topic', label: 'Was ist passiert?', style: 'long', max: 1000 },
     { id: 'beweise', label: 'Beweise (Links zu Bildern/Clips)', style: 'long', max: 1000, required: false, placeholder: 'Bilder kannst du auch direkt im Ticket hochladen' },
   ],
 };
+// types without questions: the ticket opens at once and this template is posted for the member to fill in
+const DEFAULT_TEMPLATES = {
+  bewerbung: [
+    'Name: ',
+    'Alter: ',
+    'Wie lange spielst du schon FiveM bzw. Headshot: ',
+    'Warum XVY: ',
+    '2 Stärken: ',
+    'Bist du aktuell in einer anderen Community?: ',
+    'Auf welchem Server spielst du aktuell: ',
+    'Von wem wurdest du empfohlen: ',
+    'Clips (YT-Video): ',
+  ].join('\n'),
+};
+const templateOf = (type) => (typeof type?.template === 'string' && type.template.trim() ? type.template : DEFAULT_TEMPLATES[type?.id] || null);
 const questionsOf = (type) => (Array.isArray(type?.questions) && type.questions.length ? type.questions : DEFAULT_QUESTIONS[type?.id] || DEFAULT_QUESTIONS.support).slice(0, 5);
 const isLeadType = (type) => !!type && (type.lead ?? type.id === 'bewerbung');
 const typeOf = (g, id) => g.config.ticketTypes.find((t) => t.id === id) || null;
@@ -101,6 +110,7 @@ async function onSelect(interaction, ctx) {
   const open = openTicketOf(g, interaction.user.id);
   if (open && interaction.guild.channels.cache.get(open[0])) return interaction.reply(fail(g, `Du hast schon ein offenes Ticket: <#${open[0]}>`));
   if (open) { delete g.tickets[open[0]]; ctx.store.save(); }
+  if (!questionsOf(type).length) return createTicket(interaction, ctx, type, []); // no form: open right away
   return interaction.showModal(modal(`ticket:create:${type.id}`, `${type.label}-Ticket`, questionsOf(type)));
 }
 
@@ -112,8 +122,13 @@ async function onCreate(interaction, ctx) {
   const type = typeOf(g, typeId) || { id: typeId, label: 'Ticket', emoji: '🎫' };
   const open = openTicketOf(g, interaction.user.id);
   if (open && interaction.guild.channels.cache.get(open[0])) return interaction.reply(fail(g, `Du hast schon ein offenes Ticket: <#${open[0]}>`));
-  await interaction.deferReply({ flags: 64 });
   const answers = questionsOf(type).map((q) => ({ id: q.id, label: q.label, value: answer(interaction, q.id) })).filter((a) => a.value);
+  return createTicket(interaction, ctx, type, answers);
+}
+
+async function createTicket(interaction, ctx, type, answers) {
+  const g = ctx.store.guild(interaction.guildId);
+  await interaction.deferReply({ flags: 64 });
   const topic = (answers.find((a) => a.id === 'topic') || answers[0])?.value || '';
   const roles = teamIds(g, interaction.guild, type.id);
   const no = ++g.ticketCounter;
@@ -141,7 +156,13 @@ async function onCreate(interaction, ctx) {
     components: [row(button('ticket:claim', 'Übernehmen', BTN.primary, '🙋'), button('ticket:close', 'Schließen', BTN.danger, '🔒'))],
     allowedMentions: { users: [interaction.user.id], roles: ping.roles },
   });
-  return interaction.editReply(ok(g, `Dein Ticket ist offen: ${ch}`));
+  const template = templateOf(type);
+  if (template) {
+    await ch.send({
+      embeds: [embed(g, { title: `📝 ${type.label} – bitte ausfüllen`, description: `Kopiere die Vorlage, füll sie aus und schick sie hier als Nachricht rein:\n\`\`\`\n${template}\n\`\`\``, timestamp: false })],
+    }).catch(() => {});
+  }
+  return interaction.editReply(ok(g, template ? `Dein Ticket ist offen: ${ch} – dort wartet die Vorlage auf dich.` : `Dein Ticket ist offen: ${ch}`));
 }
 
 async function onClaim(interaction, ctx) {
@@ -527,5 +548,5 @@ Wenn niemand antwortet, wird es <t:${Math.floor((now + cfg.closeHours * HOUR) / 
 module.exports = {
   onMessage, autoCloseAction, tick, panel, onSelect, onCreate, onClaim, onCloseButton, onCloseConfirm, onCommand, onReopen, onDelete,
   onRateButton, onRateModal, closeTicket, privateChannel, isStaff, canHandle, staffIds, leadIds, teamIds, staffPing, fetchAll, ensureLeads,
-  ticketStats, questionsOf, DEFAULT_QUESTIONS, duration,
+  ticketStats, questionsOf, templateOf, DEFAULT_QUESTIONS, DEFAULT_TEMPLATES, duration,
 };

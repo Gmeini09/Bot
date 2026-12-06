@@ -37,6 +37,7 @@ async function setUp() {
 async function open(world, ctx, user, type, fields) {
   const sel = interaction(world, user, 'select', { customId: 'ticket:open', values: [type] });
   await tickets.onSelect(sel, ctx);
+  if (!fields) { const g = ctx.store.guild(world.guild.id); const [chId] = Object.entries(g.tickets).find(([, t]) => t.userId === user.id); return { sel, ch: world.guild.channels.cache.get(chId), chId }; }
   const create = interaction(world, user, 'modal', { customId: `ticket:create:${type}`, fields });
   await tickets.onCreate(create, ctx);
   const g = ctx.store.guild(world.guild.id);
@@ -66,7 +67,10 @@ test('each type asks its own questions; answers end up in the ticket', async () 
 test('applications: only the leadership sees, gets pinged and may claim', async () => {
   const { world, ctx, g, kaiser, prinz, mod, modUser, boss } = await setUp();
   const u = world.addUser('bewerber');
-  const { ch } = await open(world, ctx, u, 'bewerbung', { name: 'Max, 17', rolle: 'Mod', erfahrung: 'viel', warum: 'weil', zeit: '10' });
+  const { sel, ch } = await open(world, ctx, u, 'bewerbung');
+  assert.ok(!sel.calls.some((c) => c[0] === 'modal'), 'no form before the application ticket');
+  const tpl = JSON.stringify(ch.messages.cache.last().payload);
+  for (const line of ['Name:', 'Alter:', 'FiveM bzw. Headshot', 'Warum XVY', '2 Stärken', 'anderen Community', 'welchem Server', 'empfohlen', 'Clips (YT-Video)']) assert.ok(tpl.includes(line), `template has ${line}`);
   const roleIds = ch.overwrites.filter((o) => o.type === 0 && o.allow).map((o) => o.id);
   assert.ok(roleIds.includes(kaiser.id) && roleIds.includes(prinz.id));
   assert.ok(!roleIds.includes(mod.id), 'normal team does not see applications');
