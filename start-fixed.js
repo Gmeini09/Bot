@@ -1,5 +1,8 @@
 'use strict';
 
+// XVY bridge (SP Tool keys for the XV¥ Kaiserreich bot) – must hook the web server before it is created.
+try { require('./xvy-bridge'); } catch (e) { console.error('❌ XVY-Bridge nicht geladen:', e?.message || e); }
+
 const fs = require('fs');
 const {
   Client,
