@@ -4,14 +4,14 @@
 // Only you see the panel. State is kept in the component IDs: spx:<action>:<plan>:<days>:<devices>:<count>:<user|->
 
 const EPHEMERAL = 64;
-const COLOR = 0x1f7bff;
+const COLOR = 0xc9a227; // XVY gold
 const PLANS = { free: 'Free', premium: 'Premium', creator: 'Creator', developer: 'Developer' };
 const DURATIONS = [['1', '1 Tag'], ['3', '3 Tage'], ['7', '7 Tage'], ['14', '14 Tage'], ['30', '30 Tage'], ['60', '60 Tage'], ['90', '90 Tage'], ['180', '180 Tage'], ['365', '1 Jahr'], ['0', 'Lebenslang']];
 const DEVICES = ['1', '2', '3', '5', '10'];
 const COUNTS = ['1', '3', '5', '10', '25'];
 const FILTERS = { open: '🟦 Offen', used: '✅ Eingelöst', revoked: '⛔ Gesperrt', all: '📋 Alle' };
 const DEFAULT = { plan: 'premium', days: '30', devices: '1', count: '1', user: null };
-const FOOTER = { text: 'SP Tool · Turbo Designs' };
+const FOOTER = { text: 'XVY SP Tool · XV¥ Kaiserreich' };
 
 const baseUrl = () => (process.env.SPTOOL_BRIDGE_URL || 'https://bot-production-d58c.up.railway.app').replace(/\/+$/, '');
 const configured = () => (process.env.XVY_BRIDGE_SECRET || '').length >= 32;
@@ -63,7 +63,7 @@ function hubView(s, st) {
   return {
     embeds: [{
       color: COLOR,
-      title: '🎧 SP Tool – Keys',
+      title: '👑 XVY SP Tool – Keys',
       description: 'Wähle Plan, Laufzeit und PCs. Optional einen User – er bekommt den Key mit der App per DM.',
       fields: [
         { name: '🟦 Offen', value: `**${s.open}**`, inline: true }, { name: '✅ Eingelöst', value: `**${s.used}**`, inline: true }, { name: '⛔ Gesperrt', value: `**${s.revoked}**`, inline: true },
@@ -102,7 +102,7 @@ function listView(data, filter) {
         btn(`spx:list:${filter}:${data.page - 1}`, 'Zurück', 2, { emoji: { name: '◀️' }, disabled: data.page === 0 }),
         btn(`spx:list:${filter}:${data.page + 1}`, 'Weiter', 2, { emoji: { name: '▶️' }, disabled: !data.more }),
         btn('spx:revoke', 'Key sperren', 4, { emoji: { name: '⛔' } }),
-        btn(encode('home', DEFAULT), 'Panel', 2, { emoji: { name: '🎧' } }),
+        btn(encode('home', DEFAULT), 'Panel', 2, { emoji: { name: '👑' } }),
       ),
     ],
   };
@@ -115,7 +115,7 @@ async function appAttachment(actor) {
   try {
     const res = await api(actor, 'GET', '/api/xvy/app', null, { raw: true });
     const buf = Buffer.from(await res.arrayBuffer());
-    return { attachment: buf, name: decodeURIComponent(res.headers.get('x-file-name') || 'Turbo_Designs_SP_Tool.zip') };
+    return { attachment: buf, name: decodeURIComponent(res.headers.get('x-file-name') || 'XVY_SP_Tool.zip') };
   } catch { return null; }
 }
 
@@ -128,7 +128,7 @@ async function createAndSend(interaction, actor, st) {
     const sent = user && await user.send({
       ...(app ? { files: [app] } : {}),
       embeds: [{
-        color: COLOR, title: `🎧 Dein SP Tool Lizenz-Key${r.keys.length > 1 ? 's' : ''}`,
+        color: COLOR, title: `👑 Dein XVY SP Tool Lizenz-Key${r.keys.length > 1 ? 's' : ''}`,
         description: `\`\`\`\n${r.keys.join('\n')}\n\`\`\``,
         fields: [
           { name: 'Plan', value: PLANS[r.plan], inline: true }, { name: 'Laufzeit', value: durLabel(r.days), inline: true }, { name: 'PCs', value: String(r.devices), inline: true },
@@ -163,7 +163,7 @@ async function onCommand(interaction) {
       const res = await fetch(file.url);
       if (!res.ok) return interaction.editReply(errorView(`Download von Discord fehlgeschlagen (${res.status}).`));
       const meta = await api(actor, 'POST', '/api/xvy/app', Buffer.from(await res.arrayBuffer()), { headers: { 'content-type': 'application/zip', 'x-file-name': encodeURIComponent(file.name), 'x-file-version': encodeURIComponent(interaction.options.getString?.('version') || '') } });
-      return interaction.editReply({ embeds: [{ color: 0x2ecc71, title: '✅ App-Datei gespeichert', description: `${appLine(meta)}\n\nAb jetzt hängt der Bot diese Datei an jede Key-DM an – auch beim SP-Tool-Bot.`, footer: FOOTER }], components: [row(btn(encode('home', DEFAULT), 'Panel', 2, { emoji: { name: '🎧' } }))] });
+      return interaction.editReply({ embeds: [{ color: 0x2ecc71, title: '✅ App-Datei gespeichert', description: `${appLine(meta)}\n\nAb jetzt hängt der Bot diese Datei an jede Key-DM an – auch beim SP-Tool-Bot.`, footer: FOOTER }], components: [row(btn(encode('home', DEFAULT), 'Panel', 2, { emoji: { name: '👑' } }))] });
     }
     return interaction.editReply(await hub(actor, DEFAULT));
   } catch (e) {
