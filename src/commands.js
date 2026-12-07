@@ -135,6 +135,10 @@ const COMMANDS = [
     opt(T.STRING, 'aktion', 'Geben oder wegnehmen (Standard: geben)', { choices: [{ name: 'Geben', value: 'geben' }, { name: 'Wegnehmen', value: 'entfernen' }] }),
     opt(T.STRING, 'wer', 'Wer (Standard: nur Menschen)', { choices: [{ name: 'Nur Menschen', value: 'menschen' }, { name: 'Alle inkl. Bots', value: 'alle' }, { name: 'Nur Bots', value: 'bots' }] }),
   ]),
+  base('sptool-key', 'SP Tool – Keys erstellen, anzeigen, sperren (nur SP Tool Admins)', P.ADMIN, [
+    opt(T.ATTACHMENT, 'app_datei', 'Neue SP Tool App-ZIP für die Key-DMs hochladen (max. 10 MB)'),
+    opt(T.STRING, 'version', 'Versionsnummer der App-Datei, z. B. 1.8.0', { max_length: 20 }),
+  ]),
   base('raidmode', 'Raid-Modus beenden oder starten', P.MODERATE, [opt(T.BOOLEAN, 'an', 'An oder aus', { required: true })]),
 ];
 

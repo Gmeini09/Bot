@@ -9,6 +9,7 @@ const { embed, fail, button, row, BTN, modal } = require('./ui');
 const setup = require('./setup');
 const rebuild = require('./rebuild');
 const roleall = require('./roleall');
+const sptool = require('./sptool');
 const verify = require('./verify');
 const tickets = require('./tickets');
 const shop = require('./shop');
@@ -185,7 +186,7 @@ async function onPermsFix(i) {
 const COMMAND_HANDLERS = {
   setup: setup.runSetup, panel: setup.repostPanel, config: config.onCommand, produkt: shop.onProductCommand, ticket: tickets.onCommand,
   giveaway: giveaway.onCommand, rollen: roles.onCommand, stats: stats.onCommand,
-  rabatt: shop.onDiscountCommand, invites: invites.onCommand, backup: backup.onCommand, rechte: onPermsCommand, roleall: roleall.onCommand,
+  rabatt: shop.onDiscountCommand, invites: invites.onCommand, backup: backup.onCommand, rechte: onPermsCommand, roleall: roleall.onCommand, 'sptool-key': sptool.onCommand,
 };
 const MOD = new Set(['warn', 'warns', 'unwarn', 'timeout', 'untimeout', 'kick', 'ban', 'unban', 'clear', 'lock', 'unlock', 'slowmode', 'raidmode']);
 
@@ -194,6 +195,7 @@ async function route(i) {
   if (i.isButton?.() && i.customId.startsWith('trate:')) return tickets.onRateButton(i, ctx);
   if (i.isModalSubmit?.() && i.customId.startsWith('tratem:')) return tickets.onRateModal(i, ctx);
   if (!i.inGuild()) return null;
+  if (i.customId?.startsWith('spx:')) return i.isModalSubmit() ? sptool.onModal(i) : sptool.onComponent(i); // SP Tool key panel
   // "ephemeral" (flag 64) only belongs to the first reply – editing a deferred reply must not send it again
   if (i.editReply) { const edit = i.editReply.bind(i); i.editReply = (p) => edit(p && typeof p === 'object' ? { ...p, flags: undefined } : p); }
   if (i.isAutocomplete()) return i.commandName === 'rabatt' ? shop.onDiscountAutocomplete(i, ctx) : i.commandName === 'produkt' ? shop.onAutocomplete(i, ctx) : i.commandName === 'giveaway' ? (giveaway.mayHost(i.member, ctx.store.guild(i.guildId)) ? giveaway.onAutocomplete(i, ctx) : i.respond([]))  : null;
