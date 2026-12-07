@@ -1,4 +1,4 @@
-// SP Tool web app (phone, tablet, browser): serves the built app from ./public. No dependencies.
+// XVY SP Tool web app (phone, tablet, browser): serves the built app from ./public. No dependencies.
 // Sign-in and licences stay on the licence server (API_URL); this server only hands out static files.
 import { createServer } from 'node:http';
 import { createReadStream, statSync } from 'node:fs';

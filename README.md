@@ -1,4 +1,4 @@
-# SP Tool – Web-App (Handy, Tablet, Browser)
+# XVY SP Tool – Web-App (Handy, Tablet, Browser)
 
 Gebaute SP Tool Web-App (`public/`) plus ein kleiner Node-Server ohne Abhängigkeiten (`server.mjs`).
 Läuft als eigener Railway-Service; Anmeldung und Lizenzen laufen über den Lizenzserver des Bots.
