@@ -4,7 +4,7 @@
 // Only you see the panel. State is kept in the component IDs: spx:<action>:<plan>:<days>:<devices>:<count>:<user|->
 
 const EPHEMERAL = 64;
-const COLOR = 0xc9a227; // XVY gold
+const COLOR = 0xdfe7f7; // XVY ice white (like the logo)
 const PLANS = { free: 'Free', premium: 'Premium', creator: 'Creator', developer: 'Developer' };
 const DURATIONS = [['1', '1 Tag'], ['3', '3 Tage'], ['7', '7 Tage'], ['14', '14 Tage'], ['30', '30 Tage'], ['60', '60 Tage'], ['90', '90 Tage'], ['180', '180 Tage'], ['365', '1 Jahr'], ['0', 'Lebenslang']];
 const DEVICES = ['1', '2', '3', '5', '10'];
