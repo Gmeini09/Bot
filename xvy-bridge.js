@@ -127,6 +127,24 @@ function storeApp(actor, buf, name, version) {
   return publicMeta(meta);
 }
 
+// ── licences (read-only, for the customer role in the XVY bot) ───────────────
+function licenses() {
+  const now = Date.now();
+  const rows = openDb().prepare(`SELECT l.discord_id, l.plan, l.max_devices, l.expires_at, l.revoked, l.source, l.updated_at,
+      u.username, u.global_name, u.banned, k.days AS key_days, k.redeemed_at
+    FROM licenses l LEFT JOIN users u ON u.discord_id = l.discord_id
+    LEFT JOIN license_keys k ON l.source LIKE 'key:%' AND k.key = substr(l.source, 5)`).all();
+  return {
+    now,
+    licenses: rows.map((r) => ({
+      id: r.discord_id, name: r.global_name || r.username || null, plan: r.plan, devices: r.max_devices,
+      expiresAt: r.expires_at ?? null, keyDays: r.key_days ?? null, viaKey: String(r.source || '').startsWith('key:'), redeemedAt: r.redeemed_at ?? null,
+      active: !r.revoked && !r.banned && (r.expires_at == null || r.expires_at > now),
+      state: r.revoked ? 'revoked' : r.banned ? 'banned' : r.expires_at != null && r.expires_at <= now ? 'expired' : 'active',
+    })),
+  };
+}
+
 // ── release ("An alle verteilen", same as the Windows app's button) ─────────
 const VER_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 const verCmp = (a, b) => { const x = String(a || '0.0.0').split('.').map(Number), y = String(b || '0.0.0').split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); } return 0; };
@@ -192,11 +210,13 @@ async function handle(req, res) {
     return json(res, 401, { error: 'unauthorized' });
   }
   fails.delete(ip);
-  const actor = String(req.headers['x-xvy-actor'] || '');
-  if (!/^\d{17,20}$/.test(actor) || !isAdmin(actor)) return json(res, 403, { error: 'forbidden', message: 'Kein SP Tool Admin.' });
   const url = new URL(req.url, 'http://x');
   const p = url.pathname.replace(/\/+$/, '');
   const m = req.method;
+  // read-only licence list for the XVY bot's customer role sync: the shared secret is enough
+  if (m === 'GET' && p === '/api/xvy/licenses') { try { return json(res, 200, licenses()); } catch (e) { console.error('❌ XVY-Bridge:', e?.message || e); return json(res, 500, { error: 'internal' }); } }
+  const actor = String(req.headers['x-xvy-actor'] || '');
+  if (!/^\d{17,20}$/.test(actor) || !isAdmin(actor)) return json(res, 403, { error: 'forbidden', message: 'Kein SP Tool Admin.' });
   try {
     if (m === 'GET' && p === '/api/xvy/stats') return json(res, 200, stats());
     if (m === 'GET' && p === '/api/xvy/keys') return json(res, 200, listKeys(url.searchParams.get('filter'), url.searchParams.get('page')));
@@ -249,4 +269,4 @@ function install() {
 
 try { install(); } catch (e) { console.error('❌ XVY-Bridge deaktiviert:', e?.message || e); }
 
-module.exports = { handle, createKeys, listKeys, revokeKey, stats, storeApp, publishRelease, releaseInfo, secretOk, isAdmin, _setDb: (d) => { db = d; } };
+module.exports = { handle, licenses, createKeys, listKeys, revokeKey, stats, storeApp, publishRelease, releaseInfo, secretOk, isAdmin, _setDb: (d) => { db = d; } };
