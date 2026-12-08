@@ -269,4 +269,16 @@ function install() {
 
 try { install(); } catch (e) { console.error('❌ XVY-Bridge deaktiviert:', e?.message || e); }
 
+// diagnostics (read-only): the published stream mapping, to check which game sounds are mapped to which slot
+setTimeout(() => {
+  try {
+    const file = path.join(appDir(), 'mapping.json');
+    if (!fs.existsSync(file)) { console.log('🧭 Zuordnung: keine veröffentlicht'); return; }
+    const m = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const by = {};
+    for (const e of m.entries || []) (by[`${e.weapon}:${e.slot}`] ||= []).push(`${e.file}:${e.stream}`);
+    console.log(`🧭 Zuordnung (veröffentlicht ${m.updatedAt ? new Date(m.updatedAt).toISOString() : '?'}, ${(m.entries || []).length} Einträge):\n${Object.entries(by).sort().map(([k, v]) => `${k} = ${v.join(' ')}`).join('\n')}`);
+  } catch (e) { console.error('🧭 Zuordnung nicht lesbar:', e?.message || e); }
+}, 5000).unref?.();
+
 module.exports = { handle, licenses, createKeys, listKeys, revokeKey, stats, storeApp, publishRelease, releaseInfo, secretOk, isAdmin, _setDb: (d) => { db = d; } };
