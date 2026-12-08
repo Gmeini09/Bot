@@ -119,11 +119,47 @@ function storeApp(actor, buf, name, version) {
   const stored = `app-${Date.now()}.zip`;
   fs.writeFileSync(path.join(appDir(), stored), buf);
   const old = appMeta();
-  const meta = { name: safe, stored, size: buf.length, sha256: crypto.createHash('sha256').update(buf).digest('hex'), version: version || null, uploadedAt: Date.now(), uploadedBy: actor };
+  const { file: _f, ...keep } = old || {};
+  const meta = { ...keep, name: safe, stored, size: buf.length, sha256: crypto.createHash('sha256').update(buf).digest('hex'), version: version || keep.version || null, uploadedAt: Date.now(), uploadedBy: actor };
   fs.writeFileSync(path.join(appDir(), 'meta.json'), JSON.stringify(meta, null, 2));
   if (old && old.stored !== stored) { try { fs.unlinkSync(old.file); } catch { /* ignore */ } }
   audit(actor, 'app.uploaded', null, { name: safe, size: buf.length, version: version || null, via: 'xvy-bot' });
   return publicMeta(meta);
+}
+
+// ── release ("An alle verteilen", same as the Windows app's button) ─────────
+const VER_RE = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
+const verCmp = (a, b) => { const x = String(a || '0.0.0').split('.').map(Number), y = String(b || '0.0.0').split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); } return 0; };
+const HIST_FILE = () => path.join(appDir(), 'changelog.json');
+function readHistory() { try { const h = JSON.parse(fs.readFileSync(HIST_FILE(), 'utf8')); return Array.isArray(h) ? h : []; } catch { return []; } }
+function addHistory(version, notes) {
+  const h = readHistory().filter((e) => e && e.version !== version);
+  h.push({ version, notes, at: Date.now() });
+  h.sort((a, b) => verCmp(b.version, a.version));
+  fs.writeFileSync(`${HIST_FILE()}.tmp`, JSON.stringify(h.slice(0, 60)));
+  fs.renameSync(`${HIST_FILE()}.tmp`, HIST_FILE());
+}
+function releaseInfo() { const m = appMeta(); return { version: m?.version ?? null, size: m?.size ?? null, uploadedAt: m?.uploadedAt ?? null, notes: m?.notes ?? '' }; }
+function publishRelease(actor, buf, version, notes, name) {
+  if (!VER_RE.test(String(version))) throw Object.assign(new Error('invalid version'), { status: 400 });
+  notes = String(notes || '').replace(/\r/g, '').trim().slice(0, 1000);
+  const cur = appMeta();
+  if (cur && verCmp(version, cur.version) <= 0) return { stored: false, version: cur.version };
+  if (buf.length > 9.5 * 1024 * 1024) throw Object.assign(new Error('max 9.5 MB'), { status: 413 });
+  if (buf.length < 1024 || buf.readUInt32LE(0) !== 0x04034b50) throw Object.assign(new Error('not a zip'), { status: 400 });
+  if (!buf.includes(Buffer.from('SPTool.exe'))) throw Object.assign(new Error('zip without SPTool.exe'), { status: 400 });
+  fs.mkdirSync(appDir(), { recursive: true });
+  const stored = `app-${Date.now()}.zip`;
+  fs.writeFileSync(path.join(appDir(), stored), buf);
+  const zipName = String(name || 'XVY_SP_Tool.zip').replace(/[^\w.\- ]+/g, '').trim() || 'XVY_SP_Tool.zip';
+  const meta = { name: zipName, uploadedName: zipName, product: 'sptool', stored, size: buf.length, sha256: crypto.createHash('sha256').update(buf).digest('hex'), version, notes, uploadedAt: Date.now(), uploadedBy: actor, via: 'xvy-bot' };
+  fs.writeFileSync(path.join(appDir(), 'meta.json.tmp'), JSON.stringify(meta, null, 2));
+  fs.renameSync(path.join(appDir(), 'meta.json.tmp'), path.join(appDir(), 'meta.json'));
+  addHistory(version, notes);
+  if (cur && cur.stored !== stored) { try { fs.unlinkSync(cur.file); } catch { /* ignore */ } }
+  audit(actor, 'app.uploaded', null, { name: zipName, product: 'sptool', size: buf.length, version, notes: notes.length, via: 'xvy-bot-push' });
+  console.log(`📦 SP Tool App v${version} verteilt über XVY-Bot (${(buf.length / 1048576).toFixed(1)} MB) – alle Nutzer bekommen das Update in der App.`);
+  return { stored: true, version };
 }
 
 // ── http ────────────────────────────────────────────────────────────────────
@@ -176,6 +212,13 @@ async function handle(req, res) {
       const buf = await readBody(req, MAX_APP_BYTES);
       return json(res, 200, storeApp(actor, buf, decodeURIComponent(String(req.headers['x-file-name'] || '')), decodeURIComponent(String(req.headers['x-file-version'] || ''))));
     }
+    if (m === 'GET' && p === '/api/xvy/release') return json(res, 200, releaseInfo());
+    if (m === 'POST' && p === '/api/xvy/release') {
+      const buf = await readBody(req, 10 * 1024 * 1024);
+      let notes = '';
+      try { notes = decodeURIComponent(String(req.headers['x-sptool-notes'] || '')); } catch { return json(res, 400, { error: 'bad_notes' }); }
+      return json(res, 200, publishRelease(actor, buf, String(req.headers['x-sptool-version'] || ''), notes, decodeURIComponent(String(req.headers['x-file-name'] || ''))));
+    }
     return json(res, 404, { error: 'not_found' });
   } catch (e) {
     if (e.status) return json(res, e.status, { error: 'bad_request', message: e.message });
@@ -206,4 +249,4 @@ function install() {
 
 try { install(); } catch (e) { console.error('❌ XVY-Bridge deaktiviert:', e?.message || e); }
 
-module.exports = { handle, createKeys, listKeys, revokeKey, stats, storeApp, secretOk, isAdmin, _setDb: (d) => { db = d; } };
+module.exports = { handle, createKeys, listKeys, revokeKey, stats, storeApp, publishRelease, releaseInfo, secretOk, isAdmin, _setDb: (d) => { db = d; } };
