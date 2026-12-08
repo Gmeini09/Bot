@@ -150,12 +150,86 @@ async function createAndSend(interaction, actor, st) {
   };
 }
 
+// ── update to everyone: newest GitHub release → licence server (like "An alle verteilen" in the Windows app) ─
+const REPO = process.env.SPTOOL_GITHUB_REPO || 'Gmeini09/sptool';
+const ZIP_ASSET = 'XVY_SP_Tool.zip';
+const gh = (url) => fetch(url, { headers: { 'user-agent': 'xvy-bot', accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(30_000) });
+
+/** The "## <version>" section of CHANGELOG.md without its heading. */
+function changelogSection(text, version) {
+  const lines = String(text).split(/\r?\n/);
+  const start = lines.findIndex((l) => l.startsWith(`## ${version}`) && !/\d/.test(l.charAt(3 + version.length)));
+  if (start < 0) return '';
+  const end = lines.findIndex((l, i) => i > start && l.startsWith('## '));
+  return lines.slice(start + 1, end < 0 ? undefined : end).join('\n').trim();
+}
+
+/** Newest published release with the app ZIP: version, notes (CHANGELOG section), asset URLs. */
+async function latestRelease() {
+  const r = await gh(`https://api.github.com/repos/${REPO}/releases/latest`).catch(() => null);
+  if (!r?.ok) throw new BridgeError(`GitHub-Release nicht gefunden (${r?.status ?? 'offline'}).`);
+  const rel = await r.json();
+  const version = String(rel.tag_name || '').replace(/^v/, '');
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new BridgeError(`Release ${rel.tag_name} hat keine gültige Versionsnummer.`);
+  const zip = (rel.assets || []).find((a) => a.name === ZIP_ASSET);
+  if (!zip) throw new BridgeError(`Im Release ${rel.tag_name} fehlt ${ZIP_ASSET} – ist der GitHub-Build fertig?`);
+  const sha = (rel.assets || []).find((a) => a.name === `${ZIP_ASSET}.sha256`);
+  let notes = String(rel.body || '').trim();
+  if (!notes) {
+    const c = await gh(`https://raw.githubusercontent.com/${REPO}/${rel.tag_name}/CHANGELOG.md`).catch(() => null);
+    const text = c?.ok ? await c.text() : '';
+    notes = changelogSection(text, version);
+  }
+  return { version, tag: rel.tag_name, url: rel.html_url, notes: notes.slice(0, 1000), zipUrl: zip.browser_download_url, size: zip.size, shaUrl: sha?.browser_download_url || null };
+}
+
+async function pushView(actor) {
+  const [rel, cur] = await Promise.all([latestRelease(), api(actor, 'GET', '/api/xvy/release')]);
+  const newer = !cur.version || rel.version.localeCompare(cur.version, undefined, { numeric: true }) > 0;
+  return {
+    embeds: [{
+      color: newer ? COLOR : 0x95a5a6,
+      title: newer ? `🚀 Update v${rel.version} an alle verteilen?` : `✅ v${cur.version} ist schon verteilt`,
+      description: newer
+        ? `Gerade verteilt: **v${cur.version ?? '–'}** → neu: **v${rel.version}** (${(rel.size / 1048576).toFixed(1)} MB, [GitHub](${rel.url}))\n\nAlle Nutzer sehen das Update beim nächsten Start und entscheiden selbst. Key-DMs enthalten ab dann diese Version.`
+        : `Die neueste GitHub-Version (v${rel.version}) ist bereits beim Lizenzserver. Nichts zu tun.`,
+      fields: newer && rel.notes ? [{ name: 'Was ist neu?', value: rel.notes.slice(0, 1024) }] : [],
+      footer: FOOTER,
+    }],
+    components: newer ? [row(btn(`spx:push:${rel.version}`, `v${rel.version} an alle verteilen`, 3, { emoji: { name: '🚀' } }), btn(encode('home', DEFAULT), 'Abbrechen', 2))] : [row(btn(encode('home', DEFAULT), 'Panel', 2, { emoji: { name: '👑' } }))],
+  };
+}
+
+async function pushNow(actor, version) {
+  const rel = await latestRelease();
+  if (rel.version !== version) throw new BridgeError(`Auf GitHub ist inzwischen v${rel.version} die neueste Version – bitte nochmal öffnen.`);
+  const z = await gh(rel.zipUrl).catch(() => null);
+  if (!z?.ok) throw new BridgeError(`Download von GitHub fehlgeschlagen (${z?.status ?? 'offline'}).`);
+  const buf = Buffer.from(await z.arrayBuffer());
+  if (rel.shaUrl) {
+    const want = (await (await gh(rel.shaUrl)).text()).trim().split(/\s+/)[0].toLowerCase();
+    const got = require('crypto').createHash('sha256').update(buf).digest('hex');
+    if (want && want !== got) throw new BridgeError('Prüfsumme der ZIP stimmt nicht – Download beschädigt, nichts verteilt.');
+  }
+  const res = await api(actor, 'POST', '/api/xvy/release', buf, { headers: { 'content-type': 'application/zip', 'x-sptool-version': version, 'x-sptool-notes': encodeURIComponent(rel.notes), 'x-file-name': encodeURIComponent(ZIP_ASSET) } });
+  return {
+    embeds: [{
+      color: res.stored ? 0x2ecc71 : 0x95a5a6,
+      title: res.stored ? `🚀 XVY SP Tool v${version} ist verteilt` : `ℹ️ v${res.version} war schon verteilt`,
+      description: res.stored ? 'Alle Nutzer sehen das Update beim nächsten Start bzw. Login und entscheiden selbst. Key-DMs enthalten ab jetzt diese Version.' : 'Nichts geändert.',
+      footer: FOOTER,
+    }],
+    components: [row(btn(encode('home', DEFAULT), 'Panel', 2, { emoji: { name: '👑' } }))],
+  };
+}
+
 // ── handlers ────────────────────────────────────────────────────────────────
 async function onCommand(interaction) {
   if (!configured()) return interaction.reply({ content: '❌ SP Tool ist im XVY-Bot noch nicht eingerichtet (XVY_BRIDGE_SECRET fehlt).', flags: EPHEMERAL });
   await interaction.deferReply({ flags: EPHEMERAL });
   const actor = interaction.user.id;
   try {
+    if (interaction.options.getBoolean?.('update_verteilen')) return interaction.editReply(await pushView(actor));
     const file = interaction.options.getAttachment?.('app_datei');
     if (file) {
       if (!/\.zip$/i.test(file.name || '')) return interaction.editReply(errorView('Bitte eine .zip-Datei hochladen.'));
@@ -178,6 +252,11 @@ async function onComponent(interaction) {
   try {
     if (id === 'spx:revoke') {
       return interaction.showModal({ custom_id: 'spx:revokem', title: 'Key sperren', components: [row({ type: 4, custom_id: 'key', label: 'Key (nur offene Keys)', style: 1, required: true, min_length: 23, max_length: 23, placeholder: 'SPT-XXXX-XXXX-XXXX-XXXX' })] });
+    }
+    if (id.startsWith('spx:push:')) {
+      await interaction.deferUpdate();
+      await interaction.editReply({ embeds: [{ color: COLOR, description: '⏳ Lade die App von GitHub und verteile sie …', footer: FOOTER }], components: [] });
+      return interaction.editReply(await pushNow(actor, id.split(':')[2]));
     }
     if (id.startsWith('spx:list:')) {
       const [, , filter, page] = id.split(':');
@@ -211,4 +290,4 @@ async function onModal(interaction) {
   }
 }
 
-module.exports = { onCommand, onComponent, onModal, encode, decode, hubView, listView, api, configured };
+module.exports = { onCommand, onComponent, onModal, encode, decode, hubView, listView, api, configured, latestRelease, changelogSection };

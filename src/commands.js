@@ -138,6 +138,7 @@ const COMMANDS = [
   base('sptool-key', 'XVY SP Tool – Keys erstellen, anzeigen, sperren (nur Admins)', P.ADMIN, [
     opt(T.ATTACHMENT, 'app_datei', 'Neue XVY SP Tool App-ZIP für die Key-DMs hochladen (max. 10 MB)'),
     opt(T.STRING, 'version', 'Versionsnummer der App-Datei, z. B. 1.8.0', { max_length: 20 }),
+    opt(T.BOOLEAN, 'update_verteilen', 'Neueste XVY SP Tool Version von GitHub an alle Nutzer verteilen (mit Bestätigung)'),
   ]),
   base('raidmode', 'Raid-Modus beenden oder starten', P.MODERATE, [opt(T.BOOLEAN, 'an', 'An oder aus', { required: true })]),
 ];
