@@ -1,6 +1,6 @@
 // SP Tool service worker: caches the app shell so the PWA works offline.
-// 1.11.0-mxdkccni is replaced at build time; a new version replaces the old cache.
-const CACHE = 'sptool-1.11.0-mxdkccni';
+// 1.11.1-mxemb5p3 is replaced at build time; a new version replaces the old cache.
+const CACHE = 'sptool-1.11.1-mxemb5p3';
 const SHELL = ['./', 'index.html', 'main.js', 'audio.worker.js', 'app.css', 'manifest.webmanifest',
   'assets/logo.svg', 'assets/icons/icon-192.png', 'assets/icons/icon-512.png', 'assets/icons/maskable-512.png', 'assets/icons/icon-180.png'];
 
