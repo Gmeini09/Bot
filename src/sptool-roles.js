@@ -79,6 +79,37 @@ async function syncAll(ctx) {
   return out;
 }
 
+/** Licences ↔ members of one server: who has a licence, who is here, who has the role. */
+async function compare(guild, data) {
+  await guild.members.fetch?.().catch(() => {});
+  const role = guild.roles.cache.find((r) => r.name === ROLE_NAME && !r.managed);
+  const has = (m) => !!role && m.roles.cache.has(role.id);
+  const out = { withRole: [], missingRole: [], notHere: [], inactiveHere: [], inactiveGone: [], roleNoLicence: [] };
+  const seen = new Set();
+  for (const l of data.licenses) {
+    seen.add(l.id);
+    const m = guild.members.cache.get(l.id);
+    if (l.active) (m ? (has(m) ? out.withRole : out.missingRole) : out.notHere).push({ l, m });
+    else (m ? out.inactiveHere : out.inactiveGone).push({ l, m });
+  }
+  for (const m of guild.members.cache.values()) if (!m.user?.bot && has(m) && !seen.has(m.id)) out.roleNoLicence.push({ l: null, m });
+  return out;
+}
+const nameOf = ({ l, m }) => m?.user?.username ?? l?.name ?? l?.id ?? m?.id;
+function compareLines(c, mention = true) {
+  const who = (x) => (mention ? `<@${x.l?.id ?? x.m?.id}>` : nameOf(x));
+  const sec = (title, list, fmt) => (list.length ? [`**${title} (${list.length})**`, ...list.slice(0, 25).map(fmt), ...(list.length > 25 ? [`… und ${list.length - 25} weitere`] : [])] : []);
+  const st = { expired: 'abgelaufen', revoked: 'entzogen', banned: 'gesperrt' };
+  return [
+    ...sec('✅ Lizenz aktiv · auf dem Server · hat die Rolle', c.withRole, (x) => `${who(x)} – ${describe(x.l)}`),
+    ...sec('🟡 Lizenz aktiv · auf dem Server · Rolle fehlt noch', c.missingRole, (x) => `${who(x)} – ${describe(x.l)}`),
+    ...sec('📭 Lizenz aktiv · NICHT auf dem Server', c.notHere, (x) => `${who(x)}${x.l.name ? ` (${x.l.name})` : ''} – ${describe(x.l)}`),
+    ...sec('⏰ Lizenz nicht mehr aktiv · noch auf dem Server', c.inactiveHere, (x) => `${who(x)} – ${st[x.l.state] ?? x.l.state}${x.l.expiresAt ? ` seit <t:${Math.floor(x.l.expiresAt / 1000)}:d>` : ''}`),
+    ...sec('🚫 Rolle ohne Lizenz', c.roleNoLicence, (x) => `${who(x)}`),
+    ...(c.inactiveGone.length ? [`-# Außerdem ${c.inactiveGone.length} abgelaufene/entzogene Lizenz(en) von Leuten, die nicht auf dem Server sind.`] : []),
+  ];
+}
+
 /** New member: role right away if they have a licence. */
 async function onJoin(member, ctx) {
   if (!configured() || member.user?.bot) return;
@@ -92,9 +123,17 @@ async function onJoin(member, ctx) {
   } catch (e) { console.error(`❌ ${ROLE_NAME} beim Beitritt:`, e?.message || e); }
 }
 
+async function logCompare(ctx) {
+  const data = await fetchLicenses();
+  for (const guild of ctx.client.guilds.cache.values()) {
+    const c = await compare(guild, data);
+    console.log(`📊 Vergleich Lizenzen ↔ ${guild.name} (${guild.id}):\n${compareLines(c, false).join('\n').replace(/<t:(\d+):d>/g, (_, t) => new Date(Number(t) * 1000).toISOString().slice(0, 10))}`);
+  }
+}
+
 function start(ctx) {
-  setTimeout(() => syncAll(ctx).catch(() => {}), 20_000).unref?.();
+  setTimeout(() => syncAll(ctx).then(() => logCompare(ctx)).catch(() => {}), 20_000).unref?.();
   setInterval(() => syncAll(ctx).catch(() => {}), EVERY).unref?.();
 }
 
-module.exports = { _resetCache: () => { cache = { at: 0, data: null }; }, start, syncAll, syncGuild, onJoin, fetchLicenses, describe, ROLE_NAME, PLANS };
+module.exports = { compare, compareLines, _resetCache: () => { cache = { at: 0, data: null }; }, start, syncAll, syncGuild, onJoin, fetchLicenses, describe, ROLE_NAME, PLANS };

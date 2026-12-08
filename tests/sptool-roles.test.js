@@ -56,3 +56,24 @@ test('customer role: given on join when the licence is active', async (t) => {
   await roles.onJoin(newbie, ctx);
   assert.ok(newbie.roles.cache.some((r) => r.name === 'SP Tool Customer'));
 });
+
+test('compare: sorts licences against the members', async (t) => {
+  let lic = [];
+  const { w, ctx, restore } = setUp(() => lic);
+  t.after(restore);
+  const a = w.addUser('anna'); const c = w.addUser('carl'); const d = w.addUser('dora');
+  lic = [
+    { id: a.id, plan: 'premium', expiresAt: null, viaKey: true, keyDays: null, active: true, state: 'active' },
+    { id: '999999999999999999', name: 'gone', plan: 'creator', expiresAt: null, viaKey: false, active: true, state: 'active' },
+    { id: c.id, plan: 'premium', expiresAt: Date.now() - 1000, viaKey: true, keyDays: 7, active: false, state: 'expired' },
+  ];
+  await roles.syncAll(ctx);
+  const role = w.guild.roles.cache.find((r) => r.name === 'SP Tool Customer');
+  await d.roles.add(role);
+  const cmp = await roles.compare(w.guild, await roles.fetchLicenses(0));
+  assert.deepEqual([cmp.withRole.length, cmp.missingRole.length, cmp.notHere.length, cmp.inactiveHere.length, cmp.roleNoLicence.length], [1, 0, 1, 1, 1]);
+  const text = roles.compareLines(cmp, false).join('\n');
+  assert.match(text, /NICHT auf dem Server \(1\)/);
+  assert.match(text, /gone/);
+  assert.match(text, /abgelaufen/);
+});

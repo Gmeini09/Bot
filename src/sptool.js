@@ -130,6 +130,7 @@ async function customersView(actor, page) {
     components: [row(
       btn(`spx:cust:${p - 1}`, 'Zurück', 2, { emoji: { name: '◀️' }, disabled: p === 0 }),
       btn(`spx:cust:${p + 1}`, 'Weiter', 2, { emoji: { name: '▶️' }, disabled: (p + 1) * CUST_PAGE >= all.length }),
+      btn('spx:cmp', 'Abgleich mit Discord', 1, { emoji: { name: '📊' } }),
       btn(encode('home', DEFAULT), 'Panel', 2, { emoji: { name: '👑' } }),
     )],
     allowedMentions: { parse: [] },
@@ -285,6 +286,19 @@ async function onComponent(interaction) {
       await interaction.deferUpdate();
       await interaction.editReply({ embeds: [{ color: COLOR, description: '⏳ Lade die App von GitHub und verteile sie …', footer: FOOTER }], components: [] });
       return interaction.editReply(await pushNow(actor, id.split(':')[2]));
+    }
+    if (id === 'spx:cmp') {
+      await interaction.deferUpdate();
+      const roles = require('./sptool-roles'); // lazy: sptool-roles requires this file
+      let data;
+      try { data = await roles.fetchLicenses(0); } catch (e) { throw new BridgeError(e.message); }
+      const c = await roles.compare(interaction.guild, data);
+      const lines = roles.compareLines(c);
+      return interaction.editReply({
+        embeds: [{ color: COLOR, title: `📊 Lizenzen ↔ ${interaction.guild.name}`, description: (lines.join('\n') || 'Noch keine Lizenzen.').slice(0, 4000), footer: { text: `Rolle „${roles.ROLE_NAME}“ wird alle 10 Min. abgeglichen · ${FOOTER.text}` } }],
+        components: [row(btn('spx:cmp', 'Aktualisieren', 2, { emoji: { name: '🔄' } }), btn('spx:cust:0', 'Kunden', 2, { emoji: { name: '👥' } }), btn(encode('home', DEFAULT), 'Panel', 2, { emoji: { name: '👑' } }))],
+        allowedMentions: { parse: [] },
+      });
     }
     if (id.startsWith('spx:cust:')) {
       await interaction.deferUpdate();
