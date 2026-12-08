@@ -10,6 +10,7 @@ const setup = require('./setup');
 const rebuild = require('./rebuild');
 const roleall = require('./roleall');
 const sptool = require('./sptool');
+const sptoolRoles = require('./sptool-roles');
 const verify = require('./verify');
 const tickets = require('./tickets');
 const shop = require('./shop');
@@ -132,6 +133,7 @@ client.once(Events.ClientReady, async (c) => {
   store.save();
   setInterval(() => giveaway.tick(ctx).catch((e) => console.error('giveaway tick', e)), 15_000).unref?.();
   setInterval(() => tickets.tick(ctx).catch((e) => console.error('ticket tick', e)), 5 * 60_000).unref?.();
+  sptoolRoles.start(ctx); // SP Tool Customer role ↔ licences
   const snap = () => { try { const f = backup.snapshot(store); if (f) console.log(`💾 Sicherung: ${f}`); } catch (e) { console.error('❌ Sicherung:', e.message); } };
   snap();
   setInterval(snap, 3_600_000).unref?.();
@@ -243,6 +245,7 @@ client.on(Events.GuildMemberAdd, async (member) => {
     const inv = await invites.onJoin(member, ctx).catch((e) => { console.error('invites', e); return null; });
     if (await moderation.onJoin(member, ctx)) return;
     await verify.welcome(member, ctx, inv);
+    sptoolRoles.onJoin(member, ctx).catch(() => {});
     await log(member.guild, { title: '📥 Beigetreten', description: `<@${member.id}> (${member.user.tag}) – Account erstellt <t:${Math.floor(member.user.createdTimestamp / 1000)}:R>\n${invites.joinText(inv)}\nMitglieder: ${member.guild.memberCount}`, color: 0x2ecc71 });
   } catch (e) { console.error('memberAdd', e); }
 });

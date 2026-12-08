@@ -82,6 +82,7 @@ function hubView(s, st) {
         btn(encode('count', st), `Anzahl: ${st.count}`, 2, { emoji: { name: '🔢' } }),
         btn('spx:list:open:0', 'Keys anzeigen', 2, { emoji: { name: '📋' } }),
         btn('spx:revoke', 'Key sperren', 4, { emoji: { name: '⛔' } }),
+        btn('spx:cust:0', 'Kunden', 2, { emoji: { name: '👥' } }),
       ),
     ],
   };
@@ -105,6 +106,33 @@ function listView(data, filter) {
         btn(encode('home', DEFAULT), 'Panel', 2, { emoji: { name: '👑' } }),
       ),
     ],
+  };
+}
+
+// ── customers (everyone with a licence; active ones have the "SP Tool Customer" role) ──
+const CUST_PAGE = 12;
+const STATE = { active: '✅', expired: '⏰ abgelaufen', revoked: '⛔ entzogen', banned: '🚫 gesperrt' };
+async function customersView(actor, page) {
+  const res = await fetch(`${baseUrl()}/api/xvy/licenses`, { headers: { 'x-xvy-secret': process.env.XVY_BRIDGE_SECRET || '' }, signal: AbortSignal.timeout(20_000) }).catch(() => null);
+  if (!res?.ok) throw new BridgeError(`Lizenzserver nicht erreichbar (${res?.status ?? 'offline'}).`);
+  const all = (await res.json()).licenses || [];
+  // active first, then soonest expiry first
+  all.sort((a, b) => (b.active - a.active) || ((a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity)));
+  const p = Math.max(0, Math.min(page, Math.ceil(all.length / CUST_PAGE) - 1));
+  const rows = all.slice(p * CUST_PAGE, (p + 1) * CUST_PAGE).map((l) => {
+    const key = l.viaKey ? (l.keyDays == null ? 'Key lebenslang' : `Key ${l.keyDays} Tag${l.keyDays === 1 ? '' : 'e'}`) : 'vom Admin';
+    const until = l.expiresAt == null ? 'Lebenslang' : `${l.active ? 'läuft ab' : 'abgelaufen'} <t:${Math.floor(l.expiresAt / 1000)}:R>`;
+    return `${l.active ? '✅' : STATE[l.state] ?? '—'} <@${l.id}> · **${PLANS[l.plan] ?? l.plan}** · ${key} · ${until}`;
+  });
+  const active = all.filter((l) => l.active).length;
+  return {
+    embeds: [{ color: COLOR, title: `👥 SP Tool Kunden – ${active} aktiv / ${all.length} gesamt`, description: rows.join('\n') || 'Noch keine Lizenzen.', footer: { text: `Seite ${p + 1} · Aktive haben die Rolle „SP Tool Customer“ · ${FOOTER.text}` } }],
+    components: [row(
+      btn(`spx:cust:${p - 1}`, 'Zurück', 2, { emoji: { name: '◀️' }, disabled: p === 0 }),
+      btn(`spx:cust:${p + 1}`, 'Weiter', 2, { emoji: { name: '▶️' }, disabled: (p + 1) * CUST_PAGE >= all.length }),
+      btn(encode('home', DEFAULT), 'Panel', 2, { emoji: { name: '👑' } }),
+    )],
+    allowedMentions: { parse: [] },
   };
 }
 
@@ -257,6 +285,10 @@ async function onComponent(interaction) {
       await interaction.deferUpdate();
       await interaction.editReply({ embeds: [{ color: COLOR, description: '⏳ Lade die App von GitHub und verteile sie …', footer: FOOTER }], components: [] });
       return interaction.editReply(await pushNow(actor, id.split(':')[2]));
+    }
+    if (id.startsWith('spx:cust:')) {
+      await interaction.deferUpdate();
+      return interaction.editReply(await customersView(actor, Number(id.split(':')[2]) || 0));
     }
     if (id.startsWith('spx:list:')) {
       const [, , filter, page] = id.split(':');
