@@ -119,6 +119,14 @@ client.once(Events.ClientReady, async (c) => {
     await rebuild.mirrorChannels(guild, ctx).catch((e) => console.error(`❌ Kanal-Übernahme auf ${guild.name} fehlgeschlagen:`, e));
     await adopt.applyLayout(guild, ctx).catch((e) => console.error(`❌ Layout für ${guild.name} fehlgeschlagen:`, e));
     memberlist.schedule(guild, ctx, 3_000); // list up to date after a restart
+    { // panels posted by an earlier bot account (bot re-created): post them again once with this account
+      const g = store.guild(guild.id);
+      if (g.panelsBy !== client.user.id) {
+        const lines = await setup.postAll(guild, g, ctx).catch((e) => [`❌ ${e.message}`]);
+        g.panelsBy = client.user.id; store.save();
+        console.log(`🧩 Panels auf ${guild.name} mit diesem Bot-Konto geprüft:\n${lines.join('\n')}`);
+      }
+    }
     { // ticket panel text of the new ticket system – updated once
       const g = store.guild(guild.id);
       if (g.ticketPanelVersion !== 2 && g.config.supportChannelId && guild.channels.cache.get(g.config.supportChannelId)) {

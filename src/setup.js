@@ -22,7 +22,11 @@ async function postPanel(guild, g, key, channelId, payload) {
   const ch = channelId ? guild.channels.cache.get(channelId) : null;
   if (!ch) return null;
   const old = g.panels[key] ? await ch.messages.fetch(g.panels[key]).catch(() => null) : null;
-  if (old) { await old.edit(payload); return old; }
+  // a panel posted by another bot account (e.g. after the bot was re-created) can't be edited and its buttons
+  // don't reach this bot: delete it and post a fresh one
+  const mine = old && (!guild.members.me || !old.author || old.author.id === guild.members.me.id);
+  if (old && mine) { await old.edit(payload); return old; }
+  if (old) await old.delete().catch(() => {});
   const msg = await ch.send(payload);
   g.panels[key] = msg.id;
   return msg;

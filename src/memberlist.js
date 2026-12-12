@@ -89,7 +89,8 @@ async function refresh(guild, g, ctx, { fresh = false } = {}) {
   const old = [];
   for (const id of ids) old.push(await ch.messages.fetch(id).catch(() => null));
   // a message of the list was deleted → post the whole list again so the order stays right
-  if (old.some((m) => !m) || old.length > want.length) {
+  const foreign = (m) => m && guild.members.me && m.author && m.author.id !== guild.members.me.id; // posted by an earlier bot account
+  if (old.some((m) => !m || foreign(m)) || old.length > want.length) {
     for (const m of old) if (m) await m.delete().catch(() => {});
     old.length = 0;
   }
