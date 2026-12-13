@@ -119,6 +119,15 @@ client.once(Events.ClientReady, async (c) => {
     await rebuild.mirrorChannels(guild, ctx).catch((e) => console.error(`❌ Kanal-Übernahme auf ${guild.name} fehlgeschlagen:`, e));
     await adopt.applyLayout(guild, ctx).catch((e) => console.error(`❌ Layout für ${guild.name} fehlgeschlagen:`, e));
     memberlist.schedule(guild, ctx, 3_000); // list up to date after a restart
+    { // one-time: RestoreCord verify link for the main server (later changes via /config verifylink)
+      const g = store.guild(guild.id);
+      if (guild.id === '1531989453168578650' && !g.verifyUrlSeeded) {
+        g.config.verifyUrl = 'https://restorecord.com/verify/XV%C2%A5%20Kaiserreich';
+        g.verifyUrlSeeded = true; store.save();
+        await setup.postAll(guild, g, ctx).catch((e) => console.error('Verify-Panel:', e.message));
+        console.log('🔗 Verify-Panel nutzt jetzt RestoreCord');
+      }
+    }
     { // panels posted by an earlier bot account (bot re-created): post them again once with this account
       const g = store.guild(guild.id);
       if (g.panelsBy !== client.user.id) {
