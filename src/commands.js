@@ -32,7 +32,7 @@ const COMMANDS = [
         { name: 'Mod-Log', value: 'modLogChannelId' }, { name: 'Ticket-Log', value: 'ticketLogChannelId' },
         { name: 'Kategorie für Tickets', value: 'ticketCategoryId' }, { name: 'Kategorie für Bestellungen', value: 'orderCategoryId' },
         { name: 'Giveaways', value: 'giveawayChannelId' }, { name: 'Feedback / Bewertungen', value: 'feedbackChannelId' },
-        { name: 'Mitgliederliste', value: 'memberListChannelId' },
+        { name: 'Mitgliederliste', value: 'memberListChannelId' }, { name: 'Verify-Logs', value: 'verifyLogChannelId' },
       ] }),
       opt(T.CHANNEL, 'kanal', 'Kanal oder Kategorie', { required: true, channel_types: [0, 4, 5] }),
     ]),

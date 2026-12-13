@@ -11,6 +11,7 @@ const rebuild = require('./rebuild');
 const roleall = require('./roleall');
 const sptool = require('./sptool');
 const sptoolRoles = require('./sptool-roles');
+const verifylog = require('./verifylog');
 const verify = require('./verify');
 const tickets = require('./tickets');
 const shop = require('./shop');
@@ -119,6 +120,11 @@ client.once(Events.ClientReady, async (c) => {
     await rebuild.mirrorChannels(guild, ctx).catch((e) => console.error(`❌ Kanal-Übernahme auf ${guild.name} fehlgeschlagen:`, e));
     await adopt.applyLayout(guild, ctx).catch((e) => console.error(`❌ Layout für ${guild.name} fehlgeschlagen:`, e));
     memberlist.schedule(guild, ctx, 3_000); // list up to date after a restart
+    { // staff-only verify log channel next to the mod log
+      const g = store.guild(guild.id);
+      const ch = await verifylog.ensureChannel(guild, g, store).catch((e) => { console.error('Verify-Logs:', e.message); return null; });
+      if (ch) console.log(`📋 Verify-Logs-Kanal erstellt: #${ch.name}`);
+    }
     { // one-time: RestoreCord verify link for the main server (later changes via /config verifylink)
       const g = store.guild(guild.id);
       if (guild.id === '1531989453168578650' && !g.verifyUrlSeeded) {
@@ -270,6 +276,7 @@ const safe = (name, p) => Promise.resolve(p).catch((e) => console.error(name, e)
 client.on(Events.GuildMemberUpdate, (before, after) => {
   if (memberlist.relevantChange(before, after)) memberlist.schedule(after.guild, ctx);
   safe('audit member', audit.onMemberUpdate(before, after, ctx));
+  safe('verify log', verifylog.onMemberUpdate(before, after, ctx));
 });
 client.on(Events.GuildRoleCreate, (r) => { memberlist.schedule(r.guild, ctx); safe('audit role', audit.onRole(r, true, ctx)); });
 client.on(Events.GuildRoleDelete, (r) => { memberlist.schedule(r.guild, ctx); safe('audit role', audit.onRole(r, false, ctx)); });
@@ -284,6 +291,7 @@ client.on(Events.InviteDelete, (inv) => invites.onDelete(inv));
 client.on(Events.GuildMemberRemove, (member) => {
   memberlist.schedule(member.guild, ctx);
   const inviter = invites.onLeave(member, ctx);
+  safe('verify log', verifylog.onLeave(member, ctx));
   log(member.guild, { title: '📤 Verlassen', description: `<@${member.id}> (${member.user?.tag ?? member.id})${inviter ? `\nEingeladen von <@${inviter}>` : ''}`, color: 0x95a5a6 }).catch(() => {});
 });
 

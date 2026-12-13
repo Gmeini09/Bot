@@ -28,7 +28,7 @@ const bitsOf = (perms) => (perms == null ? 0n : typeof perms === 'object' ? (per
 const TEXT_NEED = ['VIEW', 'SEND', 'EMBED', 'HISTORY'];
 const CHANNELS = {
   welcomeChannelId: ['Willkommen', [...TEXT_NEED, 'ATTACH']], verifyChannelId: ['Verifizieren', TEXT_NEED], shopChannelId: ['Shop', [...TEXT_NEED, 'ATTACH']],
-  supportChannelId: ['Tickets', TEXT_NEED], modLogChannelId: ['Mod-Log', TEXT_NEED], ticketLogChannelId: ['Ticket-Log', [...TEXT_NEED, 'ATTACH']],
+  supportChannelId: ['Tickets', TEXT_NEED], modLogChannelId: ['Mod-Log', TEXT_NEED], verifyLogChannelId: ['Verify-Logs', TEXT_NEED], ticketLogChannelId: ['Ticket-Log', [...TEXT_NEED, 'ATTACH']],
   giveawayChannelId: ['Giveaways', TEXT_NEED], feedbackChannelId: ['Feedback', TEXT_NEED], rolesChannelId: ['Rollen', TEXT_NEED],
   memberListChannelId: ['Mitgliederliste', TEXT_NEED],
   ticketCategoryId: ['Ticket-Kategorie', ['VIEW', 'MANAGE_CHANNELS']], orderCategoryId: ['Bestell-Kategorie', ['VIEW', 'MANAGE_CHANNELS']],
