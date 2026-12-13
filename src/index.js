@@ -125,6 +125,14 @@ client.once(Events.ClientReady, async (c) => {
       const ch = await verifylog.ensureChannel(guild, g, store).catch((e) => { console.error('Verify-Logs:', e.message); return null; });
       if (ch) console.log(`📋 Verify-Logs-Kanal erstellt: #${ch.name}`);
     }
+    { // one-time: back to the bot's own verify button (RestoreCord turned off)
+      const g = store.guild(guild.id);
+      if (guild.id === '1531989453168578650' && !g.verifyUrlOff) {
+        g.config.verifyUrl = null; g.verifyUrlOff = true; g.verifyUrlSeeded = true; store.save();
+        const lines = await setup.postAll(guild, g, ctx).catch((e) => [`❌ ${e.message}`]);
+        console.log(`🔗 Verify-Panel wieder mit Bot-Button:\n${lines.join('\n')}`);
+      }
+    }
     { // one-time: RestoreCord verify link for the main server (later changes via /config verifylink)
       const g = store.guild(guild.id);
       if (guild.id === '1531989453168578650' && !g.verifyUrlSeeded) {
