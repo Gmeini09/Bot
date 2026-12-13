@@ -14,11 +14,16 @@ function panel(g) {
         '**Regeln**',
         g.config.rulesText,
         '',
-        'Mit Klick auf **Verifizieren** akzeptierst du die Regeln und schaltest den Server frei.',
+        g.config.verifyUrl
+          ? 'Mit Klick auf **Verifizieren** akzeptierst du die Regeln. Du meldest dich kurz mit Discord an und wirst danach automatisch freigeschaltet.'
+          : 'Mit Klick auf **Verifizieren** akzeptierst du die Regeln und schaltest den Server frei.',
       ].join('\n'),
       timestamp: false,
     })],
-    components: [row(button('verify:start', 'Verifizieren', BTN.success, '✅'))],
+    // with a verify link (e.g. RestoreCord) the button opens that page; the service gives the role itself
+    components: [row(g.config.verifyUrl
+      ? { type: 2, style: 5, label: 'Verifizieren', url: g.config.verifyUrl, emoji: { name: '✅' } }
+      : button('verify:start', 'Verifizieren', BTN.success, '✅'))],
   };
 }
 

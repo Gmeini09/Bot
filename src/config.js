@@ -14,7 +14,7 @@ function show(g) {
     fields: [
       { name: 'Rollen', value: `Team: ${(c.staffRoleIds || []).map(ro).join(' ') || '–'}\nLeitung (Bewerbungen): ${(c.leadRoleIds || []).map(ro).join(' ') || '– (ganzes Team)'}\nVerifiziert: ${ro(c.memberRoleId)}\nKunde: ${ro(c.customerRoleId)}`, inline: true },
       { name: 'Kanäle', value: `Willkommen: ${ch(c.welcomeChannelId)}\nVerifizieren: ${ch(c.verifyChannelId)}\nShop: ${ch(c.shopChannelId)}\nTickets: ${ch(c.supportChannelId)}\nMod-Log: ${ch(c.modLogChannelId)}\nTicket-Log: ${ch(c.ticketLogChannelId)}\nTicket-Kategorie: ${ch(c.ticketCategoryId)}\nBestell-Kategorie: ${ch(c.orderCategoryId)}\nGiveaways: ${ch(c.giveawayChannelId)}\nFeedback: ${ch(c.feedbackChannelId)}\nRollen-Panel: ${ch(c.rolesChannelId)}\nMitgliederliste: ${ch(c.memberListChannelId)}`, inline: true },
-      { name: 'Verifizierung', value: `Captcha: ${onOff(c.captcha)} · Willkommensbild: ${onOff(c.welcomeCard)}` },
+      { name: 'Verifizierung', value: `Captcha: ${onOff(c.captcha)} · Willkommensbild: ${onOff(c.welcomeCard)}\nVerify-Link: ${c.verifyUrl || '– (Button vom Bot)'}` },
       { name: 'Tickets', value: `${c.ticketAutoClose?.enabled ? `Auto-Schließen: 🟢 Erinnerung nach ${c.ticketAutoClose.remindHours} h, geschlossen ${c.ticketAutoClose.closeHours} h später` : 'Auto-Schließen: 🔴 aus'}\nArchiv: ${c.ticketArchiveDays ?? 7} Tage${c.closedCategoryId ? ` in ${ch(c.closedCategoryId)}` : ''}` },
       { name: 'Automod', value: `Gesamt: ${onOff(a.enabled)} · Spam: ${onOff(a.spam)} · Einladungen: ${onOff(a.invites)}\nMax. Erwähnungen: ${a.maxMentions} · Timeout ab ${a.warnTimeoutAt || '–'} Verwarnungen\nMindestalter: ${a.minAccountAgeDays ? `${a.minAccountAgeDays} Tage` : 'aus'} · Raid ab ${a.raidJoins} Beitritten in ${a.raidSeconds} s` },
       { name: 'Zahlung', value: c.paymentInfo },
@@ -57,6 +57,11 @@ async function onCommand(interaction, ctx) {
   else if (sub === 'willkommen') c.welcomeText = o.getString('text', true).replace(/\\n/g, '\n');
   else if (sub === 'regeln') c.rulesText = o.getString('text', true).replace(/\\n/g, '\n');
   else if (sub === 'captcha') c.captcha = o.getBoolean('an', true);
+  else if (sub === 'verifylink') {
+    const url = (o.getString('url') || '').trim();
+    if (url && !/^https:\/\/[^\s]+$/i.test(url)) return interaction.reply(fail(g, 'Der Link muss mit **https://** anfangen.'));
+    c.verifyUrl = url ? url.slice(0, 512) : null;
+  }
   else if (sub === 'willkommensbild') c.welcomeCard = o.getBoolean('an', true);
   else if (sub === 'tickets') {
     const t = c.ticketAutoClose;
@@ -75,7 +80,7 @@ async function onCommand(interaction, ctx) {
   }
   ctx.store.save();
   // texts that appear in panels → refresh them
-  if (['name', 'farbe', 'regeln', 'kanal', 'mitgliedrolle'].includes(sub)) await ctx.refreshPanels(interaction.guild, g);
+  if (['name', 'farbe', 'regeln', 'kanal', 'mitgliedrolle', 'verifylink'].includes(sub)) await ctx.refreshPanels(interaction.guild, g);
   return interaction.reply({ ...ok(g, 'Gespeichert.'), embeds: [ok(g, 'Gespeichert.').embeds[0], show(g)] });
 }
 

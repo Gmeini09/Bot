@@ -40,6 +40,7 @@ const COMMANDS = [
     sub('willkommen', 'Willkommenstext ({user}, {server}, {verify}, {count})', [opt(T.STRING, 'text', 'Text', { required: true, max_length: 900 })]),
     sub('regeln', 'Regeltext im Verifizierungs-Panel (\\n = neue Zeile)', [opt(T.STRING, 'text', 'Regeln', { required: true, max_length: 3500 })]),
     sub('captcha', 'Rechenaufgabe bei der Verifizierung', [opt(T.BOOLEAN, 'an', 'Captcha an oder aus', { required: true })]),
+    sub('verifylink', 'Verifizieren-Button öffnet diesen Link (z. B. RestoreCord) – leer lassen = aus', [opt(T.STRING, 'url', 'https://… (leer = normaler Button)', { max_length: 512 })]),
     sub('willkommensbild', 'Bild mit Avatar und Mitgliedsnummer bei der Begrüßung', [opt(T.BOOLEAN, 'an', 'Bild an oder aus', { required: true })]),
     sub('tickets', 'Tickets ohne Antwort automatisch schließen', [
       opt(T.BOOLEAN, 'aktiv', 'An oder aus'),
