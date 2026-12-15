@@ -95,7 +95,10 @@ async function seedProducts(guild, g, layout, ctx) {
 }
 
 // one-time renames of shop products on every server (name and description), keyed so each runs only once
-const PRODUCT_RENAMES = [{ key: 'sp-to-settings-tool', from: /\bSP[ -]?Tool\b/gi, to: 'Settings Tool' }];
+const PRODUCT_RENAMES = [
+  { key: 'sp-to-settings-tool', from: /\bSP[ -]?Tool\b/gi, to: 'Settings Tool' },
+  { key: 'xvy-settings-tool', from: /\b(?:Turbo Designs\s+|XV[Y¥]\s+)?(?:SP[ -]?|Settings\s+)Tool\b/gi, to: 'XVY Settings Tool' },
+];
 
 /** Renames products once per rename key (e.g. "SP Tool" → "Settings Tool"); refreshes the shop panel when something changed. */
 async function renameProducts(guild, g, ctx) {
