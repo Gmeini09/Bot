@@ -39,6 +39,8 @@ const LAYOUTS = {
       { key: 'nve', name: 'NVE', price: 3, emoji: '🌆', description: 'NVE Grafik-Preset für FiveM' },
       { key: 'xvy-tweaks', name: 'XV¥ Tweaks', price: 10, emoji: '🛠️', description: '' },
     ],
+    // one-time renames of products added in Discord (name and description), keyed so each runs only once
+    productRenames: [{ key: 'sp-to-settings-tool', from: /\bSP[ -]?Tool\b/gi, to: 'Settings Tool' }],
   },
 };
 
@@ -92,6 +94,26 @@ async function seedProducts(guild, g, layout, ctx) {
     await ctx.log(guild, { title: '🛒 Produkte angelegt', description: (layout.products || []).map((p) => `${p.emoji} ${p.name}`).join(' · '), color: 0x2ecc71 });
   }
   return added;
+}
+
+/** Renames products once per rename key (e.g. "SP Tool" → "Settings Tool"); refreshes the shop panel when something changed. */
+async function renameProducts(guild, g, layout, ctx) {
+  g.productRenames ||= [];
+  const changed = [];
+  for (const r of layout.productRenames || []) {
+    if (g.productRenames.includes(r.key)) continue;
+    g.productRenames.push(r.key);
+    for (const p of Object.values(g.products || {})) {
+      const name = p.name.replace(r.from, r.to), description = (p.description || '').replace(r.from, r.to);
+      if (name !== p.name || description !== (p.description || '')) { changed.push(`${p.name} → ${name}`); p.name = name; p.description = description; }
+    }
+  }
+  ctx.store.save();
+  if (changed.length) {
+    await ctx.shop.refreshPanel(guild, g);
+    await ctx.log(guild, { title: '🛒 Produkte umbenannt', description: changed.join('\n'), color: 0x2ecc71 });
+  }
+  return changed;
 }
 
 /** Applies the layout's ticket-type texts; refreshes the ticket panel when something changed. */
@@ -161,6 +183,7 @@ async function applyLayout(guild, ctx) {
   if (layout.memberListRoles) applyMemberListRoles(guild, g, layout, ctx);
   if (g.layoutVersion === layout.version) {
     await seedProducts(guild, g, layout, ctx);
+    await renameProducts(guild, g, layout, ctx);
     await applyTicketTypes(guild, g, layout, ctx);
     return false;
   }
@@ -189,6 +212,7 @@ async function applyLayout(guild, ctx) {
 
   g.layoutVersion = layout.version;
   await seedProducts(guild, g, layout, ctx);
+  await renameProducts(guild, g, layout, ctx);
   await applyTicketTypes(guild, g, layout, ctx);
   const panels = await postAll(guild, g, ctx);
   ctx.store.save();
@@ -202,4 +226,4 @@ async function applyLayout(guild, ctx) {
   return true;
 }
 
-module.exports = { applyLayout, applyName, seedProducts, ensureGiveawayRole, LAYOUTS, OLD_CHANNELS, OLD_ROLES };
+module.exports = { applyLayout, applyName, seedProducts, renameProducts, ensureGiveawayRole, LAYOUTS, OLD_CHANNELS, OLD_ROLES };
