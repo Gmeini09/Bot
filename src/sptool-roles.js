@@ -5,7 +5,9 @@
 // removed – a hiccup must never strip every customer.
 const { configured } = require('./sptool');
 
-const ROLE_NAME = 'SP Tool Customer';
+const ROLE_NAME = 'Settings Tool Customer';
+const OLD_ROLE_NAME = 'SP Tool Customer'; // renamed in place, members keep it
+const findRole = (guild) => guild.roles.cache.find((r) => (r.name === ROLE_NAME || r.name === OLD_ROLE_NAME) && !r.managed);
 const ROLE_COLOR = 0xdfe7f7; // ice white like the XV¥ logo
 const EVERY = 10 * 60_000;
 const PLANS = { free: 'Free', premium: 'Premium', creator: 'Creator', developer: 'Developer' };
@@ -31,8 +33,11 @@ const WHY = { expired: 'Lizenz abgelaufen', revoked: 'Lizenz entzogen', banned: 
 
 async function ensureRole(guild) {
   await guild.roles.fetch?.().catch(() => {});
-  const found = guild.roles.cache.find((r) => r.name === ROLE_NAME && !r.managed);
-  if (found) return found;
+  const found = findRole(guild);
+  if (found) {
+    if (found.name === OLD_ROLE_NAME) await found.setName?.(ROLE_NAME, 'Settings Tool: neuer Name').catch(() => {});
+    return found;
+  }
   return guild.roles.create({ name: ROLE_NAME, colors: { primaryColor: ROLE_COLOR }, color: ROLE_COLOR, hoist: true, mentionable: false, permissions: 0n, reason: 'XVY-Bot: SP Tool Kunden' });
 }
 
@@ -50,12 +55,12 @@ async function syncGuild(guild, ctx, data) {
     const l = byId.get(m.id);
     const has = m.roles.cache.has(role.id);
     if (l?.active && !has) {
-      await m.roles.add(role, `SP Tool Lizenz aktiv (${describe(l).replace(/<t:\d+:d>/, '…')})`).then(() => added.push(`➕ <@${m.id}> – ${describe(l)}`)).catch(() => {});
+      await m.roles.add(role, `Settings Tool Lizenz aktiv (${describe(l).replace(/<t:\d+:d>/, '…')})`).then(() => added.push(`➕ <@${m.id}> – ${describe(l)}`)).catch(() => {});
     } else if (!l?.active && has) {
       const why = l ? WHY[l.state] || 'Lizenz nicht aktiv' : 'keine Lizenz';
       await m.roles.remove(role, `SP Tool: ${why}`).then(() => removed.push(`➖ <@${m.id}> – ${why}`)).catch(() => {});
       if (l && l.state === 'expired') {
-        await Promise.resolve().then(() => m.user.send({ embeds: [{ color: 0xe74c3c, title: '⏰ Deine XVY SP Tool Lizenz ist abgelaufen', description: `Deine Lizenz (${PLANS[l.plan] ?? l.plan}) ist abgelaufen, deshalb wurde dir die Rolle **${ROLE_NAME}** auf **${guild.name}** entfernt.\n\nFür eine neue Lizenz öffne einfach ein Ticket.`, footer: { text: 'XVY SP Tool · XV¥ Kaiserreich' } }] })).catch(() => {});
+        await Promise.resolve().then(() => m.user.send({ embeds: [{ color: 0xe74c3c, title: '⏰ Deine Settings Tool Lizenz ist abgelaufen', description: `Deine Lizenz (${PLANS[l.plan] ?? l.plan}) ist abgelaufen, deshalb wurde dir die Rolle **${ROLE_NAME}** auf **${guild.name}** entfernt.\n\nFür eine neue Lizenz öffne einfach ein Ticket.`, footer: { text: 'XVY SP Tool · XV¥ Kaiserreich' } }] })).catch(() => {});
       }
     }
   }
@@ -82,7 +87,7 @@ async function syncAll(ctx) {
 /** Licences ↔ members of one server: who has a licence, who is here, who has the role. */
 async function compare(guild, data) {
   await guild.members.fetch?.().catch(() => {});
-  const role = guild.roles.cache.find((r) => r.name === ROLE_NAME && !r.managed);
+  const role = findRole(guild);
   const has = (m) => !!role && m.roles.cache.has(role.id);
   const out = { withRole: [], missingRole: [], notHere: [], inactiveHere: [], inactiveGone: [], roleNoLicence: [] };
   const seen = new Set();
@@ -118,7 +123,7 @@ async function onJoin(member, ctx) {
     const l = data.licenses.find((x) => x.id === member.id);
     if (!l?.active) return;
     const role = await ensureRole(member.guild);
-    await member.roles.add(role, 'SP Tool Lizenz aktiv');
+    await member.roles.add(role, 'Settings Tool Lizenz aktiv');
     await ctx.log(member.guild, { title: `🎧 ${ROLE_NAME}`, description: `➕ <@${member.id}> – ${describe(l)} (beim Beitritt)`, color: ROLE_COLOR });
   } catch (e) { console.error(`❌ ${ROLE_NAME} beim Beitritt:`, e?.message || e); }
 }

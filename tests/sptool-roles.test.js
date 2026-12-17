@@ -28,7 +28,7 @@ test('customer role: active licences get it, expired/revoked lose it (with DM), 
     { id: carl.id, plan: 'premium', expiresAt: Date.now() - 1000, keyDays: 7, viaKey: true, active: false, state: 'expired' },
   ];
   await roles.syncAll(ctx);
-  const role = w.guild.roles.cache.find((r) => r.name === 'SP Tool Customer');
+  const role = w.guild.roles.cache.find((r) => r.name === 'Settings Tool Customer');
   assert.ok(role, 'role created');
   assert.ok(anna.roles.cache.has(role.id) && bob.roles.cache.has(role.id));
   assert.ok(!carl.roles.cache.has(role.id) && !dora.roles.cache.has(role.id));
@@ -54,7 +54,7 @@ test('customer role: given on join when the licence is active', async (t) => {
   t.after(restore);
   var newbie = w.addUser('newbie');
   await roles.onJoin(newbie, ctx);
-  assert.ok(newbie.roles.cache.some((r) => r.name === 'SP Tool Customer'));
+  assert.ok(newbie.roles.cache.some((r) => r.name === 'Settings Tool Customer'));
 });
 
 test('compare: sorts licences against the members', async (t) => {
@@ -68,7 +68,7 @@ test('compare: sorts licences against the members', async (t) => {
     { id: c.id, plan: 'premium', expiresAt: Date.now() - 1000, viaKey: true, keyDays: 7, active: false, state: 'expired' },
   ];
   await roles.syncAll(ctx);
-  const role = w.guild.roles.cache.find((r) => r.name === 'SP Tool Customer');
+  const role = w.guild.roles.cache.find((r) => r.name === 'Settings Tool Customer');
   await d.roles.add(role);
   const cmp = await roles.compare(w.guild, await roles.fetchLicenses(0));
   assert.deepEqual([cmp.withRole.length, cmp.missingRole.length, cmp.notHere.length, cmp.inactiveHere.length, cmp.roleNoLicence.length], [1, 0, 1, 1, 1]);
