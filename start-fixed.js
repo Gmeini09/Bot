@@ -1,5 +1,8 @@
 'use strict';
 
+// Einmalige Lizenz-Änderung zum 21.12.2026 (HWID 0, Ablauf 11:59) – Fehler darin legen den Bot nie lahm.
+try { require('./sptool-dec21'); } catch (e) { console.error('❌ sptool-dec21 nicht geladen:', e?.message || e); }
+
 // XVY bridge (SP Tool keys for the XV¥ Kaiserreich bot) – must hook the web server before it is created.
 try { require('./xvy-bridge'); } catch (e) { console.error('❌ XVY-Bridge nicht geladen:', e?.message || e); }
 
